@@ -46,6 +46,7 @@ catalog = {"items": [{
     "pagina": 15,
     "area": "CN",
     "fonte": "INEP",
+    "sha256_imagem": "C2D6B61FC1ED6B1AAB505BCD98310752DD1CE3EBBD17AFD120BACD600CA89861",
     "imagem": "assets/imagem-ficticia.png",
     "data": "data/q133.json",
     "occurrence": {
@@ -107,6 +108,16 @@ def test_viewport(browser, url, viewport):
 
     try:
         page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        # Long SHA-256 in the public-source footer must wrap on narrow screens.
+        # Before the CSS fix, the 390px mobile layout expanded to 443px.
+        layout = page.evaluate("""() => ({
+            scrollWidth: document.documentElement.scrollWidth,
+            viewportWidth: document.documentElement.clientWidth,
+            footerScroll: document.getElementById('fonte').scrollWidth,
+            footerWidth: document.getElementById('fonte').clientWidth
+        })""")
+        assert layout["scrollWidth"] <= viewport["width"], layout
+        assert layout["footerScroll"] <= layout["footerWidth"] + 1, layout
         # O metadado perigoso deve aparecer como texto, nao como imagem/script.
         assert page.locator("#meta img, #meta svg, #meta script").count() == 0
         assert page.evaluate("window.__catalogXssTriggered === true") is False
