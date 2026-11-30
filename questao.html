@@ -390,8 +390,10 @@ async function iniciar() {
   const dadosValidos = dados && dados.question_id === item.question_id &&
     Array.isArray(opcoes) && opcoes.length === 5 &&
     rotulos.every((r) => typeof r === "string" && /^[A-E]$/.test(r)) &&
-    new Set(rotulos).size === 5 &&
-    opcoes.every((o) => o && typeof o.text === "string");
+    // As alternativas do ENEM precisam aparecer exatamente em A, B, C, D, E,
+    // e um rotulo com texto vazio nao pode induzir uma resposta sem enunciado.
+    rotulos.every((r, i) => r === "ABCDE"[i]) &&
+    opcoes.every((o) => o && typeof o.text === "string" && o.text.trim().length > 0);
   if (!dadosValidos) {
     falha("Alternativas incompatíveis com a identidade da questão. Registro bloqueado.");
     return;

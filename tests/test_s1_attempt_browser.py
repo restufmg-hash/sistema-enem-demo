@@ -273,6 +273,19 @@ def test_viewport(browser, url, viewport):
         assert page.locator("#form-resposta").is_hidden()
         assert len(posts) == 2
 
+        # Rotulos diferentes mas fora de ordem e texto A-E em branco tambem
+        # tornam a questao ilegivel/incompleta. Negar POST em tela de estudante.
+        for malformed in [
+            [{"label": label, "text": "Texto disponivel"} for label in "BACDE"],
+            [{"label": label, "text": " " if label == "C" else "Texto disponivel"}
+             for label in "ABCDE"],
+        ]:
+            data_mock = {"question_id": question_id, "options": malformed}
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            page.get_by_text("Alternativas incompatíveis", exact=False).wait_for()
+            assert page.locator("#form-resposta").is_hidden()
+            assert len(posts) == 2
+
         # Nao permitir fetch remoto indicado por metadados do catalogo.
         page.unroute("**/catalogo.json")
         outside_catalog = {"items": [{
@@ -439,6 +452,7 @@ def test_viewport(browser, url, viewport):
             "INVALID_NUMERIC_FILTER_FAIL_CLOSED",
             "DUPLICATE_TEXTUAL_FILTER_FAIL_CLOSED",
             "OPTIONS_IDENTITY_FAIL_CLOSED",
+            "OPTIONS_ORDER_AND_BLANK_TEXT_FAIL_CLOSED_NO_POST",
             "EXTERNAL_RESOURCE_FAIL_CLOSED",
             "INVALID_LOCAL_ID_FAIL_CLOSED",
             "ORPHANED_PAYLOAD_FAIL_CLOSED",

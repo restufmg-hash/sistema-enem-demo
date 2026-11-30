@@ -700,6 +700,38 @@ test("alternativas duplicadas, ausentes ou com rotulo invalido nao liberam envio
   }
 });
 
+test("alternativas fora da ordem A-E nao exibem formulario nem enviam resposta", async () => {
+  for (const labels of ["BACDE", "ACBDE", "ABCED"]) {
+    const h = createHarness([], {
+      questionData: {
+        question_id: "enem:2024:regular_nacional:d2:q133",
+        options: [...labels].map((label) => ({ label, text: "Opcao de teste" })),
+      },
+    });
+    await h.bootstrap();
+    assert.equal(h.formHidden(), true, labels);
+    assert.match(h.meta(), /Alternativas incompat[ií]veis/, labels);
+    assert.equal(h.posts.length, 0, labels);
+  }
+});
+
+test("alternativa vazia ou so espacos nunca libera envio de resposta", async () => {
+  for (const emptyText of ["", "   ", "\t\n"]) {
+    const h = createHarness([], {
+      questionData: {
+        question_id: "enem:2024:regular_nacional:d2:q133",
+        options: [..."ABCDE"].map((label) => ({
+          label, text: label === "C" ? emptyText : "Opcao de teste",
+        })),
+      },
+    });
+    await h.bootstrap();
+    assert.equal(h.formHidden(), true, JSON.stringify(emptyText));
+    assert.match(h.meta(), /Alternativas incompat[ií]veis/);
+    assert.equal(h.posts.length, 0);
+  }
+});
+
 test("alternativas validas e identidade correta permitem formulario", async () => {
   const h = createHarness([]);
   await h.ready();
