@@ -147,13 +147,20 @@ def test_viewport(browser, url, viewport):
         page.get_by_text("Envio anterior sem confirmação", exact=False).wait_for()
         assert len(posts) == 1, "Reload nao deve iniciar POST"
         page.locator('button[type="submit"]').click()
-        page.get_by_text("Resposta registrada no servidor. Incorreta.", exact=True).wait_for()
+        page.get_by_text("Resposta registrada no servidor. Incorreta.", exact=False).wait_for()
         assert len(posts) == 2 and posts[1] == posts[0], posts
         final = page.evaluate(
             "([nonce, first]) => ({nonce: sessionStorage.getItem(nonce), "
             "first: localStorage.getItem(first)})", [nonce_key, first_key]
         )
         assert final == {"nonce": None, "first": "A"}, final
+        # Browser real: recibo confirmado desativa o botao e evita outro POST
+        # acidental na mesma tela. A recarga e a acao explicita para nova tentativa.
+        assert page.locator('button[type="submit"]').is_disabled()
+        page.get_by_text("Para iniciar outra tentativa, recarregue a questão.", exact=False).wait_for()
+        page.locator("#form-resposta").dispatch_event("submit")
+        page.get_by_text("Esta tentativa já foi registrada no servidor.", exact=False).wait_for()
+        assert len(posts) == 2, posts
 
         # Identidade explicita desconhecida: nunca selecionar outra questao.
         page.goto(

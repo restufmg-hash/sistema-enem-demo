@@ -449,9 +449,18 @@ async function iniciar() {
   }
 
   let envioPendente = false;
+  // Evita um segundo POST acidental na mesma tela depois do recibo positivo.
+  // Se a limpeza local falhar, o nonce ainda e reutilizavel em replay seguro.
+  let envioConfirmadoNaPagina = false;
   document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
     if (envioPendente) return;
+    if (envioConfirmadoNaPagina) {
+      resultado.style.display = "block";
+      resultado.className = "ok";
+      resultado.textContent = "Esta tentativa já foi registrada no servidor. Para iniciar outra, recarregue a questão.";
+      return;
+    }
     const selecionada = document.querySelector('input[name="alternativa"]:checked');
     resultado.style.display = "block";
     resultado.className = "";
@@ -544,6 +553,9 @@ async function iniciar() {
           // Se a remoção do nonce falhar, manter ambos para replay idempotente.
           sessionStorage.removeItem(tentativa.chave);
           sessionStorage.removeItem(tentativa.chave + "_payload");
+          // Confirmar ambas as exclusoes antes de impedir novo POST nesta tela.
+          envioConfirmadoNaPagina = sessionStorage.getItem(tentativa.chave) === null &&
+            sessionStorage.getItem(tentativa.chave + "_payload") === null;
         }
       } catch (_) { /* sem sessionStorage */ }
       // A primeira resposta local so e registrada apos confirmacao do servidor.
@@ -561,6 +573,9 @@ async function iniciar() {
       } else {
         resultado.textContent = "Resposta registrada no servidor.";
       }
+      if (envioConfirmadoNaPagina) {
+        resultado.textContent += " Para iniciar outra tentativa, recarregue a questão.";
+      }
     } catch (_) {
       resultado.className = "erro";
       resultado.textContent = "Não foi possível confirmar a gravação no servidor. Ao tentar novamente, será usado o mesmo identificador para evitar duplicação.";
@@ -569,7 +584,7 @@ async function iniciar() {
         clearTimeout(timeoutEnvio);
       }
       envioPendente = false;
-      if (botao) botao.disabled = false;
+      if (botao) botao.disabled = envioConfirmadoNaPagina;
     }
   });
 }

@@ -352,7 +352,7 @@ test("duplo clique enquanto a chamada esta pendente faz apenas um POST", async (
     attempt_receipt: "123e4567-e89b-12d3-a456-426614174000",
   }) });
   await Promise.all([first, second]);
-  assert.equal(h.button.disabled, false);
+  assert.equal(h.button.disabled, true);
   assert.equal(h.posts.length, 1);
   assert.equal(h.result().className, "ok");
 });
@@ -790,4 +790,18 @@ test("identificadores válidos anteriormente armazenados seguem idempotentes", a
   assert.equal(h.posts[0].client_attempt_id, id);
   assert.equal(h.posts[0].anon_session_id, sid);
   assert.equal(h.result().className, "ok");
+});
+
+test("recibo confirmado nao permite segundo POST acidental na mesma tela", async () => {
+  const h = createHarness([
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+    { body: { persisted: true, correct: false, official_status: "valid" } },
+  ]);
+  await h.submit();
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.result().className, "ok");
+  assert.equal(h.button.disabled, true, "após recibo confirmado, botão de registrar fica desabilitado");
+  await h.submit();
+  assert.equal(h.posts.length, 1, "novo nonce/POST para o mesmo clique após confirmação deve ser evitado");
+  assert.match(h.result().textContent, /registrad|confirmad/i);
 });
