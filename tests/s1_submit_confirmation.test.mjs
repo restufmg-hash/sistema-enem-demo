@@ -199,7 +199,7 @@ function createHarness(responses, options = {}) {
       revokeObjectURL(url) { revokedImageBlobs.push(url); },
     },
     Blob,
-    ...(options.testAbortDelayMs != null ? { AbortController } : {}),
+    ...(options.noAbortController ? {} : { AbortController }),
     // Expor temporizadores reais ao VM e comprimir apenas o prazo de imagem
     // nos testes de timeout. Testes de POST mantem timeout falso original.
     setTimeout: (cb, ms) => setTimeout(cb,
@@ -1389,4 +1389,49 @@ test("duas abas concorrentes solicitam lock exclusivo por identidade canonica", 
   assert.equal(shared.get("sistema_enem_primeira_enem:2024:regular_nacional:d2:q133"),"A");
   assert.match(b.result().textContent,/Primeira resposta A guardada apenas neste navegador/);
   assert.equal(a.posts.length+b.posts.length,0);
+});
+
+test("sem AbortController nao adquirir Web Lock que pode bloquear o botao indefinidamente", async () => {
+  let calls = 0;
+  const lockManager = { request(_name, _opts, callback) {
+    calls += 1;
+    return callback();
+  } };
+  const h = createHarness([], { apiDisabled: true, noAbortController: true, lockManager });
+  await h.submit();
+  assert.equal(calls, 0, "sem cancelamento seguro nao pedir lock");
+  assert.equal(h.localData.size, 0);
+  assert.equal(h.button.disabled, false);
+  assert.match(h.result().textContent, /cancelar|cancelamento|seguro/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("Web Lock travado expira sem gravar; nova tentativa preserva primeira escolha", async () => {
+  let calls = 0;
+  let aborts = 0;
+  const lockManager = {
+    request(_name, opts, callback) {
+      calls += 1;
+      if (calls !== 1) return callback();
+      assert.ok(opts.signal, "espera pelo lock precisa de AbortSignal");
+      return new Promise((_, reject) => {
+        opts.signal.addEventListener("abort", () => {
+          aborts += 1;
+          reject(new Error("AbortError"));
+        }, { once: true });
+      });
+    },
+  };
+  const h = createHarness([], { apiDisabled: true, lockManager, testAbortDelayMs: 12 });
+  await h.submit();
+  assert.equal(aborts, 1, "Web Locks deve ter a espera cancelada no prazo");
+  assert.equal(h.localData.size, 0, "nenhuma resposta local antes de obter lock");
+  assert.equal(h.button.disabled, false, "novo envio deve continuar disponivel");
+  assert.match(h.result().textContent, /tempo|esgotad|demorou/i);
+  assert.equal(h.posts.length, 0);
+  await h.submit();
+  assert.equal(calls, 2);
+  assert.equal(h.localData.get("sistema_enem_primeira_enem:2024:regular_nacional:d2:q133"), "A");
+  assert.equal(h.button.disabled, true);
+  assert.equal(h.posts.length, 0);
 });

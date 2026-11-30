@@ -659,13 +659,24 @@ async function iniciar() {
         resultado.textContent = "Este navegador não oferece bloqueio seguro para guardar a primeira resposta. Use um navegador atualizado; nenhum registro foi confirmado.";
         return;
       }
+      if (typeof AbortController !== "function" || typeof setTimeout !== "function") {
+        resultado.className = "erro";
+        resultado.textContent = "Este navegador nao permite cancelar a espera pelo bloqueio seguro. Nenhuma resposta local foi salva.";
+        return;
+      }
+      const controleEspera = new AbortController();
+      let esperaExpirada = false;
+      const prazoEspera = setTimeout(() => {
+        esperaExpirada = true;
+        controleEspera.abort();
+      }, 12000);
       envioPendente = true;
       resultado.textContent = "Aguardando bloqueio seguro para guardar a primeira resposta neste navegador.";
       const botaoLocal = document.querySelector('#form-resposta button[type="submit"]');
       if (botaoLocal) botaoLocal.disabled = true;
       try {
         await locks.request("sistema_enem_primeira_" + item.question_id,
-          { mode: "exclusive" }, async () => {
+          { mode: "exclusive", signal: controleEspera.signal }, async () => {
             // A consulta ocorre DENTRO do lock: nao entre leitura e gravacao.
             const existente = localStorage.getItem(chave);
             if (existente !== null) {
@@ -683,8 +694,11 @@ async function iniciar() {
           });
       } catch (_) {
         resultado.className = "erro";
-        resultado.textContent = "Não foi possível obter bloqueio seguro ou confirmar a resposta neste navegador. Tente novamente sem fechar a página.";
+        resultado.textContent = esperaExpirada
+          ? "O bloqueio seguro demorou demais. Nenhuma resposta local foi salva; tente novamente."
+          : "Não foi possível obter bloqueio seguro ou confirmar a resposta neste navegador. Tente novamente sem fechar a página.";
       } finally {
+        clearTimeout(prazoEspera);
         envioPendente = false;
         if (botaoLocal && primeira === null &&
             !document.getElementById("form-resposta").hidden) botaoLocal.disabled = false;

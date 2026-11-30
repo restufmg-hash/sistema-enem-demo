@@ -777,6 +777,80 @@ def test_web_locks_simultaneous_first(browser, url, viewport):
         context.close()
 
 
+
+def test_web_locks_wait_timeout(browser, url, viewport):
+    # Chrome nativo: lock detido por aba cooperante, espera com AbortSignal.
+    # Com o prazo vencido nao deve gravar A nem deixar o botao bloqueado.
+    errors, external, posts = [], [], []
+    context = browser.new_context(viewport=viewport)
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    context.route("**/*", local_only)
+    context.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    context.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    context.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    context.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    holder, waiting = [context.new_page() for _ in range(2)]
+    for page in (holder, waiting):
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("request", lambda req: posts.append(req.url)
+                if req.method == "POST" else None)
+    waiting.add_init_script("""(() => {
+      const original = window.setTimeout.bind(window);
+      window.setTimeout = (cb, ms, ...args) =>
+        original(cb, ms === 12000 ? 350 : ms, ...args);
+    })();""")
+    try:
+        for page in (holder, waiting):
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            assert page.locator("#form-resposta").is_visible()
+        holder.evaluate("""() => {
+          const name = 'sistema_enem_primeira_enem:2024:regular_nacional:d2:q133';
+          navigator.locks.request(name, {mode:'exclusive'}, async () => {
+            window.__qaHeld = true;
+            await new Promise(resolve => { window.__qaUnlock = resolve; });
+          });
+          return true;
+        }""")
+        holder.wait_for_function("window.__qaHeld === true", timeout=3000)
+        waiting.locator('input[name="alternativa"][value="A"]').check()
+        waiting.locator('#form-resposta button[type="submit"]').click()
+        waiting.get_by_text("O bloqueio seguro demorou demais", exact=False).wait_for(timeout=3000)
+        assert waiting.locator('#form-resposta button[type="submit"]').is_enabled()
+        assert waiting.evaluate("(key) => localStorage.getItem(key)", first_key) is None
+        held = waiting.evaluate("""async () => {
+          const state = await navigator.locks.query();
+          return {held:state.held.map(x => x.name),
+                  pending:state.pending.map(x => x.name)};
+        }""")
+        assert "sistema_enem_primeira_" + question_id in held["held"], held
+        assert "sistema_enem_primeira_" + question_id not in held["pending"], held
+        assert not posts and not external and not errors, (posts, external, errors)
+        waiting.screenshot(path=str(ROOT.parent / (
+            "pr79_lock_timeout_" + str(viewport["width"]) + "_wd77D4.png")),
+            full_page=True)
+        holder.evaluate("window.__qaUnlock()")
+        waiting.locator('#form-resposta button[type="submit"]').click()
+        waiting.get_by_text("Primeira resposta A guardada apenas neste navegador",
+                            exact=False).wait_for(timeout=3000)
+        assert waiting.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        assert not posts and not external and not errors, (posts, external, errors)
+        print("S1_BROWSER_LOCK_TIMEOUT_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "ABORT_REMOVED_PENDING_LOCK", "NO_WRITE_BEFORE_RETRY",
+              "FIRST_ANSWER_A_ONLY", "POST=0 EXTERNAL=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_local_first_answer(browser, url, viewport):
     # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
     # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
@@ -981,7 +1055,9 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--web-locks-only" in sys.argv:
+                    if "--lock-timeout-only" in sys.argv:
+                        test_web_locks_wait_timeout(browser, url, viewport)
+                    elif "--web-locks-only" in sys.argv:
                         test_web_locks_simultaneous_first(browser, url, viewport)
                     elif "--multitab-only" in sys.argv:
                         test_local_multitab_first_answer(browser, url, viewport)
@@ -993,7 +1069,7 @@ def main():
                         test_viewport(browser, url, viewport)
                 if not any(flag in sys.argv for flag in (
                         "--local-only", "--bfcache-only", "--multitab-only",
-                        "--web-locks-only")):
+                        "--web-locks-only", "--lock-timeout-only")):
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()
