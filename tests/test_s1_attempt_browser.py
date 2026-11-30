@@ -417,6 +417,25 @@ def test_timeout_local(browser, url, server):
         assert page.locator('button[type="submit"]').is_enabled()
         page.get_by_text("Sua seleção foi restaurada e bloqueada", exact=False).wait_for()
         assert len(server.hanging_posts) == before + 1
+        # BUG REPRODUZIDO: ao recarregar a pagina com POST incerto, a memoria
+        # anterior era descartada. Se o storage mudasse depois da restauracao,
+        # um novo clique criava outro nonce e duplicava a tentativa. Bloquear.
+        page.evaluate("""(key) => {
+            sessionStorage.removeItem(key);
+            sessionStorage.removeItem(key + '_payload');
+        }""", nonce_key)
+        page.locator('button[type="submit"]').click()
+        page.get_by_text("O armazenamento local da tentativa foi alterado ou apagado", exact=False).wait_for()
+        assert len(server.hanging_posts) == before + 1, "reload+perda nao pode gerar outro POST"
+        assert page.locator('button[type="submit"]').is_enabled()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        # Repor o estado original e verificar que o replay legitimo continua
+        # possivel, com o mesmissimo nonce/payload apos recarga.
+        page.evaluate("""(args) => {
+            const [key, nonce, signature] = args;
+            sessionStorage.setItem(key, nonce);
+            sessionStorage.setItem(key + '_payload', signature);
+        }""", [nonce_key, stored[0], stored[1]])
         # Validar falha de armazenamento apos uma nova tentativa incerta nesta
         # mesma pagina: nunca criar um nonce diferente nem efetuar outro POST.
         page.locator('button[type="submit"]').click()
@@ -436,7 +455,7 @@ def test_timeout_local(browser, url, server):
         assert not errors, errors
         print("S1_BROWSER_TIMEOUT_PASS CHROMIUM_ABORT_CONTROLLER "
               "NONCE_AND_PAYLOAD_RETAINED SELECTION_LOCKED_DURING_RETRY "
-              "RELOAD_RESTORED_SELECTION_LOCKED LOST_STORAGE_BLOCKED EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+              "RELOAD_RESTORED_SELECTION_LOCKED POST_RELOAD_STORAGE_LOSS_BLOCKED REPLAY_ORIGINAL_ID_STABLE LOST_STORAGE_BLOCKED EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
     finally:
         context.close()
 

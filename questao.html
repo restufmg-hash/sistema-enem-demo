@@ -418,6 +418,10 @@ async function iniciar() {
   // Restaurar apenas o formulario de uma tentativa local ainda nao confirmada.
   // Isto NAO demonstra que o servidor tenha gravado nem recuperado a tentativa.
   let formularioPendenteRestaurado = false;
+  // Guardar na memoria da nova pagina o nonce restaurado ANTES de permitir
+  // qualquer reenvio. Sem isso, uma limpeza do storage apos reload criaria
+  // outra tentativa mesmo quando a selecao antiga estava bloqueada.
+  let tentativaPendenteRestaurada = null;
   if (SILENCIADO.api) {
     try {
       const chavePendente = "sistema_enem_attempt_" + item.question_id;
@@ -443,6 +447,9 @@ async function iniciar() {
           resultado.className = "";
           resultado.textContent = "Envio anterior sem confirmação. Sua seleção foi restaurada e bloqueada para repetir com segurança. Tente novamente para verificar o registro no servidor.";
           formularioPendenteRestaurado = true;
+          tentativaPendenteRestaurada = {
+            chave: chavePendente, id: noncePendente, assinatura,
+          };
         }
       }
     } catch (_) {
@@ -456,7 +463,7 @@ async function iniciar() {
   let envioConfirmadoNaPagina = false;
   // Mesmo que sessionStorage seja apagado ou adulterado apos um POST incerto,
   // nao gerar um novo client_attempt_id na mesma pagina.
-  let tentativaReservadaNaPagina = null;
+  let tentativaReservadaNaPagina = tentativaPendenteRestaurada;
   // Congelar a selecao durante POST; o recibo se refere a este payload,
   // nao a alternativas que possam ser alteradas enquanto o servidor responde.
   const camposDaResposta = [

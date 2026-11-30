@@ -926,3 +926,48 @@ test("nonce modificado apos POST incerto impede replay com nova identidade", asy
   assert.match(h.result().textContent, /armazenamento.*alterado|bloqueado/i);
   assert.equal(h.posts[0].client_attempt_id, original);
 });
+
+
+test("recarrega envio incerto e apaga nonce depois de restaurar: nao duplica", async () => {
+  const localData = new Map();
+  const sessionData = new Map();
+  const originalPage = createHarness([{ ok: false, status: 503 }], { localData, sessionData });
+  await originalPage.submit();
+  assert.equal(originalPage.posts.length, 1);
+  assert.ok(sessionData.has(originalPage.key));
+  assert.ok(sessionData.has(originalPage.key + "_payload"));
+  const recoveredPage = createHarness([
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+  ], { localData, sessionData });
+  await recoveredPage.ready();
+  assert.deepEqual(recoveredPage.selectedControls(), { alternativas: ["A"], confianca: ["3"] });
+  assert.ok(recoveredPage.formInputs().every((field) => field.disabled));
+  sessionData.delete(recoveredPage.key);
+  sessionData.delete(recoveredPage.key + "_payload");
+  await recoveredPage.submit();
+  assert.equal(recoveredPage.posts.length, 0,
+    "apos restaurar uma tentativa potencialmente persistida, limpar storage nao pode criar segundo POST");
+  assert.equal(recoveredPage.result().className, "erro");
+  assert.match(recoveredPage.result().textContent, /armazenamento local.*alterado ou apagado/i);
+});
+
+test("recarrega envio incerto e adultera nonce depois de restaurar: nao duplica", async () => {
+  const localData = new Map();
+  const sessionData = new Map();
+  const firstPage = createHarness([{ invalidJson: true }], { localData, sessionData });
+  await firstPage.submit();
+  assert.equal(firstPage.posts.length, 1);
+  const originalNonce = firstPage.posts[0].client_attempt_id;
+  const recoveredPage = createHarness([
+    { body: { persisted: true, correct: false, official_status: "valid" } },
+  ], { localData, sessionData });
+  await recoveredPage.ready();
+  assert.deepEqual(recoveredPage.selectedControls(), { alternativas: ["A"], confianca: ["3"] });
+  sessionData.set(recoveredPage.key, "novo-nonce-00002");
+  await recoveredPage.submit();
+  assert.equal(recoveredPage.posts.length, 0,
+    "nonce adulterado apos reload nao pode substituir o identificador original");
+  assert.equal(firstPage.posts[0].client_attempt_id, originalNonce);
+  assert.equal(recoveredPage.result().className, "erro");
+  assert.match(recoveredPage.result().textContent, /armazenamento local.*alterado ou apagado/i);
+});
