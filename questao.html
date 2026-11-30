@@ -417,6 +417,7 @@ async function iniciar() {
 
   // Restaurar apenas o formulario de uma tentativa local ainda nao confirmada.
   // Isto NAO demonstra que o servidor tenha gravado nem recuperado a tentativa.
+  let formularioPendenteRestaurado = false;
   if (SILENCIADO.api) {
     try {
       const chavePendente = "sistema_enem_attempt_" + item.question_id;
@@ -440,7 +441,8 @@ async function iniciar() {
           }
           resultado.style.display = "block";
           resultado.className = "";
-          resultado.textContent = "Envio anterior sem confirmação. Sua seleção foi restaurada; tente novamente para verificar o registro no servidor.";
+          resultado.textContent = "Envio anterior sem confirmação. Sua seleção foi restaurada e bloqueada para repetir com segurança. Tente novamente para verificar o registro no servidor.";
+          formularioPendenteRestaurado = true;
         }
       }
     } catch (_) {
@@ -458,6 +460,11 @@ async function iniciar() {
     ...Array.from(container.children, (label) => label.querySelector('input[name="alternativa"]')),
     ...Array.from(confiancaContainer.children, (label) => label.querySelector('input[name="confianca"]')),
   ].filter(Boolean);
+  // Um pedido pode ja ter sido gravado apesar da resposta HTTP incerta.
+  // Ao recarregar, manter a selecao pendente imutavel ate o replay seguro.
+  if (formularioPendenteRestaurado) {
+    for (const campo of camposDaResposta) campo.disabled = true;
+  }
   document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
     if (envioPendente) return;
@@ -593,7 +600,12 @@ async function iniciar() {
       }
       envioPendente = false;
       if (botao) botao.disabled = envioConfirmadoNaPagina;
-      for (const campo of camposDaResposta) campo.disabled = envioConfirmadoNaPagina;
+      // A confirmacao pode ter se perdido. O nonce/payload local ja foi reservado;
+      // permitir apenas reenvio da mesma alternativa e da mesma confianca.
+      for (const campo of camposDaResposta) campo.disabled = true;
+      if (!envioConfirmadoNaPagina) {
+        resultado.textContent += " Sua alternativa e confiança permanecem bloqueadas para repetir a mesma tentativa com segurança.";
+      }
     }
   });
 }

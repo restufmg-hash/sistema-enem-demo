@@ -852,7 +852,7 @@ test("campos de resposta ficam imutaveis enquanto POST pendente e ate confirmar"
   assert.equal(h.posts.length, 1);
 });
 
-test("campos de resposta voltam a ficar editaveis apos HTTP falho para replay", async () => {
+test("campos de resposta permanecem bloqueados apos HTTP falho para replay imutavel", async () => {
   const h = createHarness([
     { ok: false, status: 503 },
     { body: { persisted: true, correct: false, official_status: "valid" } },
@@ -860,11 +860,33 @@ test("campos de resposta voltam a ficar editaveis apos HTTP falho para replay", 
   await h.submit();
   const fields = h.formInputs();
   assert.equal(h.result().className, "erro");
-  assert.ok(fields.every((field) => field.disabled === false),
-    "falha antes do recibo deve devolver possibilidade de correção e reenvio");
+  assert.ok(fields.every((field) => field.disabled === true),
+    "envio incerto ainda pode ter sido salvo; manter alternativa e confiança originais");
   assert.equal(h.button.disabled, false);
   const previous = h.posts[0].client_attempt_id;
   await h.submit();
   assert.equal(h.posts[1].client_attempt_id, previous);
   assert.ok(fields.every((field) => field.disabled === true));
+});
+
+
+test("recarregamento com envio pendente bloqueia campos antes do replay", async () => {
+  const localData = new Map();
+  const sessionData = new Map();
+  const before = createHarness([{ invalidJson: true }], { localData, sessionData });
+  await before.submit();
+  assert.equal(before.posts.length, 1);
+  const original = before.posts[0];
+  const after = createHarness([
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+  ], { localData, sessionData });
+  await after.ready();
+  assert.deepEqual(after.selectedControls(), { alternativas: ["A"], confianca: ["3"] });
+  assert.ok(after.formInputs().every((field) => field.disabled === true),
+    "nao liberar escolha diferente de payload imutavel ao restaurar o envio incerto");
+  assert.equal(after.button.disabled, false);
+  await after.submit();
+  assert.equal(after.posts.length, 1);
+  assert.deepEqual(after.posts[0], original);
+  assert.equal(after.result().className, "ok");
 });

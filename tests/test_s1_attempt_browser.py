@@ -134,10 +134,13 @@ def test_viewport(browser, url, viewport):
         )
         assert state == {"nonce": first_nonce, "first": None}, state
 
-        # Alterar a alternativa não pode repetir o mesmo nonce com conteúdo novo.
-        page.locator('input[name="alternativa"][value="B"]').check()
-        page.locator('button[type="submit"]').click()
-        page.get_by_text("Restaure a seleção anterior", exact=False).wait_for()
+        # Depois de uma resposta HTTP incerta, o payload pode ja ter sido gravado.
+        # O estudante deve enxergar a alternativa original sem poder troca-la.
+        assert page.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_disabled()
+        assert page.locator('button[type="submit"]').is_enabled()
+        page.get_by_text("Sua alternativa e confiança permanecem bloqueadas", exact=False).wait_for()
         assert len(posts) == 1, posts
 
         # Novo carregamento no mesmo contexto mantém nonce, sessão e payload.
@@ -145,6 +148,9 @@ def test_viewport(browser, url, viewport):
         assert page.locator('input[name="alternativa"][value="A"]').is_checked()
         assert page.locator('input[name="confianca"][value="3"]').is_checked()
         page.get_by_text("Envio anterior sem confirmação", exact=False).wait_for()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_disabled()
+        assert page.locator('button[type="submit"]').is_enabled()
         assert len(posts) == 1, "Reload nao deve iniciar POST"
         page.locator('button[type="submit"]').click()
         page.get_by_text("Resposta registrada no servidor. Incorreta.", exact=False).wait_for()
@@ -391,8 +397,9 @@ def test_timeout_local(browser, url, server):
             timeout=3000)
         assert len(server.hanging_posts) == before + 1, "POST local não iniciado"
         assert page.locator('button[type="submit"]').is_enabled()
-        assert page.locator('input[name="alternativa"][value="B"]').is_enabled()
-        assert page.locator('input[name="confianca"][value="4"]').is_enabled()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_disabled()
+        page.get_by_text("Sua alternativa e confiança permanecem bloqueadas", exact=False).wait_for()
         stored = page.evaluate("""(key) => [
             sessionStorage.getItem(key),
             sessionStorage.getItem(key + '_payload'),
@@ -400,11 +407,21 @@ def test_timeout_local(browser, url, server):
                 'enem:2024:regular_nacional:d2:q133')
         ]""", nonce_key)
         assert stored[0] and stored[1] and stored[2] is None, stored
+        # Recarregar deve restaurar a identidade e travar os controles: o aluno
+        # apenas repete exatamente a tentativa potencialmente ja persistida.
+        page.reload(wait_until="networkidle")
+        assert page.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert page.locator('input[name="confianca"][value="3"]').is_checked()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_disabled()
+        assert page.locator('button[type="submit"]').is_enabled()
+        page.get_by_text("Sua seleção foi restaurada e bloqueada", exact=False).wait_for()
+        assert len(server.hanging_posts) == before + 1
         assert not external, external
         assert not errors, errors
         print("S1_BROWSER_TIMEOUT_PASS CHROMIUM_ABORT_CONTROLLER "
-              "NONCE_AND_PAYLOAD_RETAINED BUTTON_ENABLED "
-              "FIRST_ANSWER_UNCHANGED EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+              "NONCE_AND_PAYLOAD_RETAINED SELECTION_LOCKED_DURING_RETRY "
+              "RELOAD_RESTORED_SELECTION_LOCKED EXTERNAL_REQUESTS=0 JS_ERRORS=0")
     finally:
         context.close()
 
