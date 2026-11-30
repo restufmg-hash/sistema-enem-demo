@@ -21,6 +21,9 @@ function createHarness(responses, options = {}) {
   const sessionData = options.sessionData ?? new Map();
   const elements = new Map();
   const posts = [];
+  const pagehideListeners = [];
+  const revokedImageBlobs = [];
+  let blobSequence = 0;
   const validImageBytes = FAKE_IMAGE_BYTES;
   const imageSha = FAKE_IMAGE_SHA;
   let uuid = 0;
@@ -151,7 +154,12 @@ function createHarness(responses, options = {}) {
     };
   };
 
-  const window = { SISTEMA_ENEM_API: options.apiDisabled ? "" : "https://example.invalid/exec" };
+  const window = {
+    SISTEMA_ENEM_API: options.apiDisabled ? "" : "https://example.invalid/exec",
+    addEventListener(name, listener) {
+      if (name === "pagehide") pagehideListeners.push(listener);
+    },
+  };
   vm.runInNewContext(code.replace(/iniciar\(\);\s*$/, "iniciar().catch((err) => { window.__bootstrapError = String(err); });"), {
     window,
     document, location: { search: options.search ?? "?id=q133" }, URLSearchParams,
@@ -178,8 +186,8 @@ function createHarness(responses, options = {}) {
       } : {}),
     },
     URL: {
-      createObjectURL: () => "blob:simulated-image-qa",
-      revokeObjectURL() {},
+      createObjectURL: () => "blob:simulated-image-qa-" + (++blobSequence),
+      revokeObjectURL(url) { revokedImageBlobs.push(url); },
     },
     Blob,
     ...(options.testAbortDelayMs != null ? { AbortController } : {}),
@@ -208,6 +216,10 @@ function createHarness(responses, options = {}) {
   }
   return {
     key, posts, localData, sessionData, button, option, confidence, submit, ready, bootstrap,
+    revokedImageBlobs,
+    dispatchPagehide(persisted) {
+      for (const handler of pagehideListeners) handler({ persisted });
+    },
     formInputs: () => [
       ...getElement("alternativas").children.map((label) => label.children[0]),
       ...getElement("confianca").children.map((label) => label.children[0]),
@@ -1219,5 +1231,32 @@ test("sem API resposta local corrompida bloqueia formulario em vez de afirmar re
   await h.bootstrap();
   assert.equal(h.formHidden(), true);
   assert.match(h.meta(), /Resposta local inv[aá]lida/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("pagina no BFCache nao pode revogar imagem do enunciado verificado", async () => {
+  const h = createHarness([], { apiDisabled: true });
+  await h.ready();
+  h.dispatchPagehide(true);
+  assert.deepEqual(h.revokedImageBlobs, [],
+    "pagehide persisted=true conserva os blobs durante volta pelo historico");
+  h.dispatchPagehide(false);
+  assert.deepEqual(h.revokedImageBlobs, ["blob:simulated-image-qa-1"],
+    "saida real da pagina revoga exatamente uma URL autenticada");
+  h.dispatchPagehide(false);
+  assert.equal(h.revokedImageBlobs.length, 1,
+    "evento repetido nao revoga a mesma URL duas vezes");
+  assert.equal(h.posts.length, 0);
+});
+
+test("pagina com texto-base no BFCache preserva dois PNGs e limpa na saida real", async () => {
+  const h = createHarness([], { apiDisabled: true, withTextBase: true });
+  await h.ready();
+  h.dispatchPagehide(true);
+  assert.deepEqual(h.revokedImageBlobs, []);
+  h.dispatchPagehide(false);
+  assert.deepEqual([...h.revokedImageBlobs].sort(),
+    ["blob:simulated-image-qa-1", "blob:simulated-image-qa-2"]);
   assert.equal(h.posts.length, 0);
 });

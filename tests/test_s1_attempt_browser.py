@@ -543,6 +543,76 @@ def test_viewport(browser, url, viewport):
         context.close()
 
 
+def test_bfcache_pagehide(browser, url, viewport):
+    # Evento do ciclo de vida no Chromium real. BFCache informa persisted=True;
+    # os objetos Blob usados pelo enunciado precisam sobreviver a esse evento.
+    posts, errors, external = [], [], []
+    context = browser.new_context(viewport=viewport)
+    page = context.new_page()
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    page.route("**/*", local_only)
+    page.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    page.route("**/catalogo.json", lambda route: route.fulfill(json={
+        "items": [{**catalog["items"][0],
+                   "imagem_texto": "assets/texto-ficticio.png",
+                   "sha256_imagem_texto": fixture_sha}]}))
+    page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    page.add_init_script("""(() => {
+      window.__qaRevokedBlobs = [];
+      const originalRevoke = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = (u) => {
+        window.__qaRevokedBlobs.push(u);
+        return originalRevoke(u);
+      };
+    })();""")
+    try:
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        assert page.locator("#form-resposta").is_visible()
+        assert page.locator("#figura").is_visible()
+        assert page.locator("#figura_texto").is_visible()
+        assert page.locator("#enunciado").evaluate(
+            "el => el.complete && el.naturalWidth > 0 && el.src.startsWith('blob:')")
+        assert page.locator("#enunciado_texto").evaluate(
+            "el => el.complete && el.naturalWidth > 0 && el.src.startsWith('blob:')")
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+        assert page.evaluate("window.__qaRevokedBlobs.length") == 0,             "BFCache must not revoke verified PNG Blob URLs"
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        assert page.locator("#enunciado").evaluate("el => el.complete && el.naturalWidth > 0")
+        assert page.locator("#enunciado_texto").evaluate("el => el.complete && el.naturalWidth > 0")
+        assert page.locator("#form-resposta").is_visible()
+        assert len(posts) == 0
+        page.screenshot(path=str(ROOT.parent / (
+            "pr79_bfcache_preview_" + str(viewport["width"]) + "_wdB6BEC0.png")),
+            full_page=True)
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: false}))")
+        assert page.evaluate("window.__qaRevokedBlobs.length") == 2,             "Final unload must revoke both official verified Blob URLs"
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: false}))")
+        assert page.evaluate("window.__qaRevokedBlobs.length") == 2,             "Double unload must not revoke twice"
+        assert not errors, errors
+        assert not external, external
+        print("S1_BROWSER_BFCACHE_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "PAGEHIDE_PERSISTED_PRESERVES_OFFICIAL_AND_TEXT_PNG",
+              "PAGESHOW_IMAGES_STILL_DECODED",
+              "FINAL_PAGEHIDE_REVOKES_TWO_ONCE",
+              "EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_local_first_answer(browser, url, viewport):
     # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
     # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
@@ -747,11 +817,13 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--local-only" in sys.argv:
+                    if "--bfcache-only" in sys.argv:
+                        test_bfcache_pagehide(browser, url, viewport)
+                    elif "--local-only" in sys.argv:
                         test_local_first_answer(browser, url, viewport)
                     else:
                         test_viewport(browser, url, viewport)
-                if "--local-only" not in sys.argv:
+                if "--local-only" not in sys.argv and "--bfcache-only" not in sys.argv:
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()

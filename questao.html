@@ -469,12 +469,18 @@ async function iniciar() {
       for (const url of urlsImagem) URL.revokeObjectURL(url);
     }
   }
-  // Liberar URLs verificadas somente quando a pagina for encerrada; revogar
-  // durante o uso poderia invalidar o PNG exibido ao estudante.
+  // Quando o navegador conserva a pagina no BFCache, pagehide.persisted
+  // e verdadeiro. Revogar os blobs nesse caso faria o estudante voltar pelo
+  // historico para uma tela sem a imagem oficial, com o formulario ainda aberto.
+  // A revogacao acontece somente na saida definitiva, uma unica vez.
   if (typeof window.addEventListener === "function") {
-    window.addEventListener("pagehide", () => {
+    let urlsRevogadas = false;
+    window.addEventListener("pagehide", (evento) => {
+      if (evento && evento.persisted) return;
+      if (urlsRevogadas) return;
+      urlsRevogadas = true;
       for (const url of urlsImagem) URL.revokeObjectURL(url);
-    }, { once: true });
+    });
   }
 
   const container = document.getElementById("alternativas");
