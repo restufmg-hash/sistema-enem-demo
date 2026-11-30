@@ -268,7 +268,8 @@ test("HTTP 200 com erro not_found nao confirma e retém nonce para replay", asyn
 });
 
 test("JSON malformado conserva identificador e nao exibe feedback", async () => {
-  const h = createHarness([{ invalidJson: true }, { body: { persisted: true, correct: false } }]);
+  const h = createHarness([{ invalidJson: true },
+    { body: { persisted: true, correct: false, official_status: "valid" } }]);
   await h.submit();
   assert.equal(h.result().className, "erro");
   assert.equal(h.sessionData.has(h.key), true);
@@ -416,6 +417,24 @@ test("recibo persistido de questao anulada libera nonce e confirma registro", as
   assert.equal(h.result().className, "ok");
   assert.match(h.result().textContent, /anulada pelo INEP/);
   assert.equal(h.sessionData.has(h.key), false);
+});
+
+test("recibo positivo sem status oficial confiavel nunca inventa acerto ou anulacao", async () => {
+  const inconsistent = [
+    { correct: true },
+    { official_status: "desconhecido", correct: true },
+    { official_status: "valid", correct: null },
+    { official_status: "annulled", correct: true },
+  ];
+  for (const body of inconsistent) {
+    const h = createHarness([{ body: { persisted: true, ...body } }]);
+    await h.submit();
+    assert.equal(h.posts.length, 1, JSON.stringify(body));
+    assert.equal(h.result().className, "ok", JSON.stringify(body));
+    assert.match(h.result().textContent, /Resposta registrada no servidor/);
+    assert.doesNotMatch(h.result().textContent, /Correta!|Incorreta|Questão anulada/);
+    assert.equal(h.sessionData.has(h.key), false);
+  }
 });
 
 test("duplo clique enquanto a chamada esta pendente faz apenas um POST", async () => {

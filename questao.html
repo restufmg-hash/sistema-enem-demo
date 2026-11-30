@@ -829,11 +829,15 @@ async function iniciar() {
         catch (_) { /* recibo remoto confirmado; armazenamento local opcional */ }
       }
       resultado.className = "ok";
-      if (corpo.official_status === "annulled") {
+      // Persistencia e feedback oficial sao contratos distintos. Um recibo
+      // valida a gravacao, mas status desconhecido/inconsistente jamais deve
+      // produzir "correta", "incorreta" ou "anulada" para o estudante.
+      if (corpo.official_status === "annulled" &&
+          corpo.correct == null && corpo.official_answer == null) {
         resultado.textContent = "Questão anulada pelo INEP: não há alternativa correta. Sua tentativa foi registrada no servidor.";
-      } else if (corpo.correct === true) {
+      } else if (corpo.official_status === "valid" && corpo.correct === true) {
         resultado.textContent = "Resposta registrada no servidor. Correta!";
-      } else if (corpo.correct === false) {
+      } else if (corpo.official_status === "valid" && corpo.correct === false) {
         resultado.textContent = "Resposta registrada no servidor. Incorreta.";
       } else {
         resultado.textContent = "Resposta registrada no servidor.";
