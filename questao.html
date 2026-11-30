@@ -829,15 +829,21 @@ async function iniciar() {
         catch (_) { /* recibo remoto confirmado; armazenamento local opcional */ }
       }
       resultado.className = "ok";
-      // Persistencia e feedback oficial sao contratos distintos. Um recibo
-      // valida a gravacao, mas status desconhecido/inconsistente jamais deve
-      // produzir "correta", "incorreta" ou "anulada" para o estudante.
+      // Persistencia e feedback oficial sao contratos distintos. A candidata
+      // v15 nao expoe gabarito; quando um backend opcionalmente o informa,
+      // rejeitar feedback contraditorio sem exibir ou armazenar a resposta.
+      const gabaritoCoerente = corpo.official_answer == null ||
+        (typeof corpo.official_answer === "string" &&
+         /^[A-E]$/.test(corpo.official_answer) &&
+         corpo.correct === (selecionada.value === corpo.official_answer));
       if (corpo.official_status === "annulled" &&
           corpo.correct == null && corpo.official_answer == null) {
         resultado.textContent = "Questão anulada pelo INEP: não há alternativa correta. Sua tentativa foi registrada no servidor.";
-      } else if (corpo.official_status === "valid" && corpo.correct === true) {
+      } else if (corpo.official_status === "valid" &&
+                 gabaritoCoerente && corpo.correct === true) {
         resultado.textContent = "Resposta registrada no servidor. Correta!";
-      } else if (corpo.official_status === "valid" && corpo.correct === false) {
+      } else if (corpo.official_status === "valid" &&
+                 gabaritoCoerente && corpo.correct === false) {
         resultado.textContent = "Resposta registrada no servidor. Incorreta.";
       } else {
         resultado.textContent = "Resposta registrada no servidor.";

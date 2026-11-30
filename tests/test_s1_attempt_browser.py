@@ -1124,6 +1124,64 @@ def test_timeout_local(browser, url, server):
         context.close()
 
 
+def test_optional_official_answer(browser, url, viewport):
+    # Testar UX da mensagem com um backend ficticio: jamais chama Apps Script.
+    for official_answer, expected_correct in [("B", False), ("A", True)]:
+        posts, errors, external = [], [], []
+        context = browser.new_context(viewport=viewport)
+        page = context.new_page()
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        def only_loopback(route):
+            if route.request.url.startswith(url + "/"):
+                route.continue_()
+            else:
+                external.append(route.request.url)
+                route.abort()
+        page.route("**/*", only_loopback)
+        page.route("**/config.js", lambda route: route.fulfill(
+            content_type="text/javascript",
+            body='window.SISTEMA_ENEM_API = "https://example.invalid/exec";'))
+        page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+        page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=fixture_png))
+        def fake_post(route):
+            assert route.request.method == "POST"
+            payload = json.loads(route.request.post_data)
+            posts.append(payload)
+            route.fulfill(json={
+                "persisted": True, "official_status": "valid",
+                "correct": True, "official_answer": official_answer,
+                "question_id": payload["question_id"],
+                "client_attempt_id": payload["client_attempt_id"],
+                "attempt_receipt": "123e4567-e89b-12d3-a456-426614174000",
+            })
+        page.route("https://example.invalid/exec", fake_post)
+        try:
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            page.locator('input[name="alternativa"][value="A"]').check()
+            page.locator('input[name="confianca"][value="3"]').check()
+            page.locator('button[type="submit"]').click()
+            page.get_by_text("Resposta registrada no servidor", exact=False).wait_for()
+            result = page.locator("#resultado").inner_text()
+            assert len(posts) == 1, posts
+            assert page.locator('button[type="submit"]').is_disabled()
+            if expected_correct:
+                assert "Correta!" in result, result
+            else:
+                assert "Correta!" not in result and "Incorreta" not in result, result
+            width = page.evaluate("document.documentElement.scrollWidth")
+            assert width <= viewport["width"], (width, viewport)
+            assert not external, external
+            assert not errors, errors
+        finally:
+            context.close()
+    print("S1_BROWSER_OPTIONAL_ANSWER_PASS viewport="
+          + str(viewport["width"]) + "x" + str(viewport["height"])
+          + " INVALID_FEEDBACK_NEUTRAL VALID_FEEDBACK_CORRECT "
+          + "POSTS_MOCKED_ONLY EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+
+
 def main():
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT))
@@ -1140,7 +1198,9 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--storage-abort-only" in sys.argv:
+                    if "--optional-answer-only" in sys.argv:
+                        test_optional_official_answer(browser, url, viewport)
+                    elif "--storage-abort-only" in sys.argv:
                         test_web_locks_storage_vs_abort(browser, url, viewport)
                     elif "--lock-timeout-only" in sys.argv:
                         test_web_locks_wait_timeout(browser, url, viewport)
@@ -1154,10 +1214,11 @@ def main():
                         test_local_first_answer(browser, url, viewport)
                     else:
                         test_viewport(browser, url, viewport)
+                        test_optional_official_answer(browser, url, viewport)
                 if not any(flag in sys.argv for flag in (
                         "--local-only", "--bfcache-only", "--multitab-only",
                         "--web-locks-only", "--lock-timeout-only",
-                        "--storage-abort-only")):
+                        "--storage-abort-only", "--optional-answer-only")):
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()

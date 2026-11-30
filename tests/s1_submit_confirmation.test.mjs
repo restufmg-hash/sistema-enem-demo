@@ -437,6 +437,36 @@ test("recibo positivo sem status oficial confiavel nunca inventa acerto ou anula
   }
 });
 
+test("gabarito opcional inconsistente nunca anuncia acerto ou erro contraditorio", async () => {
+  const inconsistent = [
+    { official_status: "valid", correct: true, official_answer: "B" },
+    { official_status: "valid", correct: false, official_answer: "A" },
+    { official_status: "valid", correct: true, official_answer: "?" },
+    { official_status: "valid", correct: false, official_answer: "" },
+    { official_status: "annulled", correct: null, official_answer: "A" },
+  ];
+  for (const detail of inconsistent) {
+    const h = createHarness([{ body: { persisted: true, ...detail } }]);
+    await h.submit();
+    assert.equal(h.posts.length, 1, JSON.stringify(detail));
+    assert.equal(h.result().className, "ok", JSON.stringify(detail));
+    assert.match(h.result().textContent, /Resposta registrada no servidor/);
+    assert.doesNotMatch(h.result().textContent, /Correta!|Incorreta|Questão anulada/);
+    assert.equal(h.sessionData.has(h.key), false);
+  }
+  const coherent = [
+    { official_status: "valid", correct: true, official_answer: "A", expected: /Correta!/ },
+    { official_status: "valid", correct: false, official_answer: "B", expected: /Incorreta/ },
+    { official_status: "valid", correct: true, expected: /Correta!/ },
+  ];
+  for (const { expected, ...detail } of coherent) {
+    const h = createHarness([{ body: { persisted: true, ...detail } }]);
+    await h.submit();
+    assert.equal(h.result().className, "ok", JSON.stringify(detail));
+    assert.match(h.result().textContent, expected);
+  }
+});
+
 test("duplo clique enquanto a chamada esta pendente faz apenas um POST", async () => {
   let respond;
   const pending = new Promise((resolvePost) => { respond = resolvePost; });
