@@ -258,7 +258,11 @@ async function iniciar() {
 
   let catalogo;
   try {
-    catalogo = await (await fetch("catalogo.json", { cache: "no-store" })).json();
+    const respostaCatalogo = await fetch("catalogo.json", { cache: "no-store" });
+    // HTTP 4xx/5xx pode carregar JSON sintaticamente valido (cache, gateway,
+    // erro do host). Nao confiar no corpo como se fosse resposta bem-sucedida.
+    if (!respostaCatalogo.ok) throw new Error("Falha HTTP no catalogo");
+    catalogo = await respostaCatalogo.json();
   } catch (_) {
     falha("Não foi possível carregar o catálogo público.");
     return;
@@ -371,7 +375,9 @@ async function iniciar() {
 
   let dados;
   try {
-    dados = await (await fetch(item.data, { cache: "no-store" })).json();
+    const respostaDados = await fetch(item.data, { cache: "no-store" });
+    if (!respostaDados.ok) throw new Error("Falha HTTP nas alternativas");
+    dados = await respostaDados.json();
   } catch (_) {
     falha("Não foi possível carregar as alternativas.");
     return;

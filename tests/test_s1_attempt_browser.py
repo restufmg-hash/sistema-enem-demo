@@ -362,6 +362,29 @@ def test_viewport(browser, url, viewport):
         assert len(posts) == 2
         page.unroute("**/catalogo.json")
 
+        # A failure status can still carry a syntactically valid JSON body.
+        # Neither catalog nor alternative GETs may allow a form when HTTP 503.
+        page.route("**/catalogo.json", lambda route: route.fulfill(
+            status=503, content_type="application/json",
+            body=json.dumps(catalog)))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível carregar o catálogo público", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+        page.unroute("**/data/q133.json")
+        page.route("**/data/q133.json", lambda route: route.fulfill(
+            status=503, content_type="application/json",
+            body=json.dumps(alternativas)))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível carregar as alternativas", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/data/q133.json")
+
         assert not errors, errors
         assert not external, external  # No unrecognized / real network calls.
         print(
@@ -379,6 +402,7 @@ def test_viewport(browser, url, viewport):
             "INVALID_LOCAL_ID_FAIL_CLOSED",
             "ORPHANED_PAYLOAD_FAIL_CLOSED",
             "CATALOG_SCHEMA_FAIL_CLOSED_NO_POST",
+            "GET_HTTP_503_CATALOG_AND_ALTERNATIVES_BLOCKED_NO_POST",
             "EXTERNAL_REQUESTS=0",
             "JS_ERRORS=0",
         )

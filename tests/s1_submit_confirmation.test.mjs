@@ -72,10 +72,14 @@ function createHarness(responses, options = {}) {
   };
   const fetch = async (url, init) => {
     if (url === "catalogo.json") return {
+      ok: (options.catalogHttpStatus ?? 200) >= 200 && (options.catalogHttpStatus ?? 200) < 300,
+      status: options.catalogHttpStatus ?? 200,
       json: async () => Object.prototype.hasOwnProperty.call(options, "catalogResponse")
         ? options.catalogResponse : ({ items: options.catalog ?? [defaultItem] }),
     };
     if (url === "data/q133.json") return {
+      ok: (options.dataHttpStatus ?? 200) >= 200 && (options.dataHttpStatus ?? 200) < 300,
+      status: options.dataHttpStatus ?? 200,
       json: async () => options.questionData ?? ({
         question_id: questionId,
         options: [..."ABCDE"].map((label) => ({ label, text: "Opção de teste " + label })),
@@ -999,5 +1003,22 @@ test("catalogo publico vazio conserva erro de questao ausente sem POST", async (
   await h.bootstrap();
   assert.equal(h.formHidden(), true);
   assert.match(h.meta(), /Identificador de quest[aã]o n[aã]o encontrado/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("GET 503 com JSON valido no catalogo nunca permite responder", async () => {
+  const h = createHarness([], { catalogHttpStatus: 503 });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true, "HTTP 503 nao e catalogo elegivel");
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar o cat[aá]logo p[uú]blico/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("GET 503 com alternativas JSON validas nunca libera resposta", async () => {
+  const h = createHarness([], { dataHttpStatus: 503 });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true, "HTTP 503 nao e resposta de alternativas utilizavel");
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar as alternativas/i);
   assert.equal(h.posts.length, 0);
 });
