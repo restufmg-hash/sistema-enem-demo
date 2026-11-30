@@ -733,11 +733,15 @@ def test_web_locks_simultaneous_first(browser, url, viewport):
         first.locator('#form-resposta button[type="submit"]').click()
         first.wait_for_function("window.__qaLockAcquired === true", timeout=3500)
         assert first.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert first.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert first.locator('input[name="confianca"][value="2"]').is_disabled()
         assert first.get_by_text("Aguardando bloqueio seguro", exact=False).is_visible()
         competing.locator('input[name="alternativa"][value="B"]').check()
         competing.locator('#form-resposta button[type="submit"]').click()
         competing.get_by_text("Aguardando bloqueio seguro", exact=False).wait_for()
         assert competing.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert competing.locator('input[name="alternativa"][value="A"]').is_disabled()
+        assert competing.locator('input[name="confianca"][value="2"]').is_disabled()
         assert first.evaluate("(key) => localStorage.getItem(key)", first_key) is None
         assert competing.evaluate("(key) => localStorage.getItem(key)", first_key) is None
         statuses = None
@@ -823,8 +827,13 @@ def test_web_locks_wait_timeout(browser, url, viewport):
         holder.wait_for_function("window.__qaHeld === true", timeout=3000)
         waiting.locator('input[name="alternativa"][value="A"]').check()
         waiting.locator('#form-resposta button[type="submit"]').click()
+        waiting.locator('input[name="alternativa"][value="B"]').wait_for(state="attached")
+        assert waiting.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert waiting.locator('input[name="confianca"][value="2"]').is_disabled()
         waiting.get_by_text("O bloqueio seguro demorou demais", exact=False).wait_for(timeout=3000)
         assert waiting.locator('#form-resposta button[type="submit"]').is_enabled()
+        assert waiting.locator('input[name="alternativa"][value="B"]').is_enabled()
+        assert waiting.locator('input[name="confianca"][value="2"]').is_enabled()
         assert waiting.evaluate("(key) => localStorage.getItem(key)", first_key) is None
         held = waiting.evaluate("""async () => {
           const state = await navigator.locks.query();

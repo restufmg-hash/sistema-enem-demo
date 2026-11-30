@@ -1435,3 +1435,56 @@ test("Web Lock travado expira sem gravar; nova tentativa preserva primeira escol
   assert.equal(h.button.disabled, true);
   assert.equal(h.posts.length, 0);
 });
+
+test("modo local congela alternativa e confianca durante espera pelo Web Lock", async () => {
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  let release;
+  const lockManager = {
+    request(_name, _opts, callback) {
+      return new Promise((resolve, reject) => {
+        release = () => Promise.resolve().then(callback).then(resolve, reject);
+        entered();
+      });
+    },
+  };
+  const h = createHarness([], { apiDisabled: true, lockManager });
+  const submit = h.submit();
+  await started;
+  assert.equal(h.localData.size, 0);
+  assert.equal(h.button.disabled, true);
+  assert.ok(h.formInputs().every(node => node.disabled),
+    "opcoes devem ficar inalteraveis durante a fila do Web Lock");
+  release();
+  await submit;
+  assert.equal(h.localData.get("sistema_enem_primeira_enem:2024:regular_nacional:d2:q133"), "A");
+  assert.ok(h.formInputs().every(node => node.disabled));
+  assert.equal(h.posts.length, 0);
+});
+
+test("falha no Web Lock restaura campos para nova tentativa sem registro", async () => {
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  let fail;
+  const lockManager = {
+    request() {
+      return new Promise((_, reject) => {
+        fail = () => reject(new Error("lock falhou"));
+        entered();
+      });
+    },
+  };
+  const h = createHarness([], { apiDisabled: true, lockManager });
+  const submit = h.submit();
+  await started;
+  assert.ok(h.formInputs().every(node => node.disabled),
+    "campos de resposta precisam congelar durante tentativa local");
+  fail();
+  await submit;
+  assert.equal(h.localData.size, 0);
+  assert.ok(h.formInputs().every(node => !node.disabled),
+    "apos falha os controles devem voltar ao estado editavel");
+  assert.equal(h.button.disabled, false);
+  assert.match(h.result().textContent, /Tente novamente/i);
+  assert.equal(h.posts.length, 0);
+});

@@ -674,6 +674,9 @@ async function iniciar() {
       resultado.textContent = "Aguardando bloqueio seguro para guardar a primeira resposta neste navegador.";
       const botaoLocal = document.querySelector('#form-resposta button[type="submit"]');
       if (botaoLocal) botaoLocal.disabled = true;
+      // O valor a persistir foi selecionado antes da fila. Nao deixar o
+      // estudante alterar a escolha enquanto outra aba segura o Web Lock.
+      for (const campo of camposDaResposta) campo.disabled = true;
       try {
         await locks.request("sistema_enem_primeira_" + item.question_id,
           { mode: "exclusive", signal: controleEspera.signal }, async () => {
@@ -700,8 +703,10 @@ async function iniciar() {
       } finally {
         clearTimeout(prazoEspera);
         envioPendente = false;
-        if (botaoLocal && primeira === null &&
-            !document.getElementById("form-resposta").hidden) botaoLocal.disabled = false;
+        if (primeira === null && !document.getElementById("form-resposta").hidden) {
+          if (botaoLocal) botaoLocal.disabled = false;
+          for (const campo of camposDaResposta) campo.disabled = false;
+        }
       }
       return;
     }
