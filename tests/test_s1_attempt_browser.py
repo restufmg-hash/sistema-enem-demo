@@ -860,6 +860,82 @@ def test_web_locks_wait_timeout(browser, url, viewport):
         context.close()
 
 
+
+def test_web_locks_storage_vs_abort(browser, url, viewport):
+    # Eventual falha do lock jamais substitui recibo local de outra aba.
+    # A escrita externa aqui simula uma versao legada que nao usa Web Locks.
+    errors, posts, external = [], [], []
+    context = browser.new_context(viewport=viewport)
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    context.route("**/*", local_only)
+    context.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    context.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    context.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    context.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    holder, waiting = [context.new_page() for _ in range(2)]
+    for page in (holder, waiting):
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("request", lambda req: posts.append(req.url)
+                if req.method == "POST" else None)
+    waiting.add_init_script("""(() => {
+      const original = window.setTimeout.bind(window);
+      window.setTimeout = (cb, ms, ...args) =>
+        original(cb, ms === 12000 ? 500 : ms, ...args);
+    })();""")
+    try:
+        for page in (holder, waiting):
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            assert page.locator("#form-resposta").is_visible()
+        holder.evaluate("""() => {
+          const key = 'sistema_enem_primeira_enem:2024:regular_nacional:d2:q133';
+          navigator.locks.request(key, { mode: 'exclusive' }, async () => {
+            window.__qaHeld = true;
+            await new Promise(resolve => { window.__qaUnlock = resolve; });
+          });
+        }""")
+        holder.wait_for_function("window.__qaHeld === true", timeout=3000)
+        waiting.locator('input[name="alternativa"][value="B"]').check()
+        waiting.locator('#form-resposta button[type="submit"]').click()
+        waiting.get_by_text("Aguardando bloqueio seguro", exact=False).wait_for()
+        assert waiting.locator('input[name="alternativa"][value="A"]').is_disabled()
+        # Evento de storage pode chegar enquanto o lock requisitado aguarda.
+        holder.evaluate("(key) => localStorage.setItem(key, 'A')", first_key)
+        waiting.get_by_text("Primeira resposta A guardada apenas neste navegador",
+                            exact=False).wait_for(timeout=3000)
+        waiting.wait_for_timeout(750)  # Falha tardia de espera: prazo QA 500ms.
+        assert "Primeira resposta A guardada apenas neste navegador" in (
+            waiting.locator("#resultado").inner_text())
+        assert waiting.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert waiting.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert waiting.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert waiting.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        lock_state = waiting.evaluate("""async () => {
+            const state = await navigator.locks.query();
+            return { pending: state.pending.map(item => item.name) };
+        }""")
+        assert first_key not in lock_state["pending"], lock_state
+        assert not posts and not external and not errors, (posts, external, errors)
+        waiting.screenshot(path=str(ROOT.parent / (
+            "pr79_storage_timeout_reconcile_" +
+            str(viewport["width"]) + "_wdBA7F.png")), full_page=True)
+        holder.evaluate("window.__qaUnlock()")
+        print("S1_BROWSER_STORAGE_ABORT_RECONCILED_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "FIRST_A_PRESERVED", "LOCK_ABORT_CONFIRMED",
+              "POST=0 EXTERNAL=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_local_first_answer(browser, url, viewport):
     # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
     # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
@@ -1064,7 +1140,9 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--lock-timeout-only" in sys.argv:
+                    if "--storage-abort-only" in sys.argv:
+                        test_web_locks_storage_vs_abort(browser, url, viewport)
+                    elif "--lock-timeout-only" in sys.argv:
                         test_web_locks_wait_timeout(browser, url, viewport)
                     elif "--web-locks-only" in sys.argv:
                         test_web_locks_simultaneous_first(browser, url, viewport)
@@ -1078,7 +1156,8 @@ def main():
                         test_viewport(browser, url, viewport)
                 if not any(flag in sys.argv for flag in (
                         "--local-only", "--bfcache-only", "--multitab-only",
-                        "--web-locks-only", "--lock-timeout-only")):
+                        "--web-locks-only", "--lock-timeout-only",
+                        "--storage-abort-only")):
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()

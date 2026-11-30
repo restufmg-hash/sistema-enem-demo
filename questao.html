@@ -696,10 +696,24 @@ async function iniciar() {
             mostrarPrimeiraRespostaLocal();
           });
       } catch (_) {
-        resultado.className = "erro";
-        resultado.textContent = esperaExpirada
-          ? "O bloqueio seguro demorou demais. Nenhuma resposta local foi salva; tente novamente."
-          : "Não foi possível obter bloqueio seguro ou confirmar a resposta neste navegador. Tente novamente sem fechar a página.";
+        // Outra aba pode ter gravado enquanto este lock estava na fila.
+        // Reconciliar com o storage real antes de afirmar que nada foi salvo:
+        // o evento de storage pode chegar ANTES de uma falha/timeout tardio.
+        let armazenado = null;
+        let leituraFalhou = false;
+        try { armazenado = localStorage.getItem(chave); }
+        catch (_) { leituraFalhou = true; }
+        primeira = leituraFalhou ? null : armazenado;
+        if (primeira !== null) {
+          mostrarPrimeiraRespostaLocal();
+        } else {
+          resultado.className = "erro";
+          resultado.textContent = leituraFalhou
+            ? "Não foi possível consultar a primeira resposta neste navegador. Verifique o armazenamento antes de tentar novamente."
+            : esperaExpirada
+              ? "O bloqueio seguro demorou demais. Nenhuma resposta local foi salva; tente novamente."
+              : "Não foi possível obter bloqueio seguro ou confirmar a resposta neste navegador. Tente novamente sem fechar a página.";
+        }
       } finally {
         clearTimeout(prazoEspera);
         envioPendente = false;

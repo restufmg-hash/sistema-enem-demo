@@ -1488,3 +1488,59 @@ test("falha no Web Lock restaura campos para nova tentativa sem registro", async
   assert.match(h.result().textContent, /Tente novamente/i);
   assert.equal(h.posts.length, 0);
 });
+
+test("evento storage vence falha tardia do Web Lock sem contradizer primeira resposta", async () => {
+  const shared = new Map();
+  let start;
+  const entered = new Promise(resolve => { start = resolve; });
+  let fail;
+  const lockManager = { request() {
+    return new Promise((_, reject) => {
+      fail = () => reject(new Error("AbortError"));
+      start();
+    });
+  }};
+  const h = createHarness([], { apiDisabled: true, lockManager, localData: shared });
+  const pending = h.submit();
+  await entered;
+  assert.equal(h.button.disabled, true);
+  const key = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  shared.set(key, "A");
+  h.dispatchStorage(key, "A");
+  assert.match(h.result().textContent, /Primeira resposta A guardada apenas neste navegador/);
+  fail();
+  await pending;
+  assert.match(h.result().textContent, /Primeira resposta A guardada apenas neste navegador/,
+    "falha tardia da fila nao pode negar registro ja confirmado por outra aba");
+  assert.ok(h.formInputs().every(x => x.disabled));
+  assert.equal(h.button.disabled, true);
+  assert.equal(shared.get(key), "A");
+  assert.equal(h.posts.length, 0);
+});
+
+test("evento storage corrompido durante fila nao perde aviso de integridade", async () => {
+  const shared = new Map();
+  let start;
+  const entered = new Promise(resolve => { start = resolve; });
+  let fail;
+  const lockManager = { request() {
+    return new Promise((_, reject) => {
+      fail = () => reject(new Error("AbortError"));
+      start();
+    });
+  }};
+  const h = createHarness([], { apiDisabled: true, lockManager, localData: shared });
+  const pending = h.submit();
+  await entered;
+  const key = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  shared.set(key, "G");
+  h.dispatchStorage(key, "G");
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /Resposta local inv[aá]lida/i);
+  fail();
+  await pending;
+  assert.match(h.meta(), /Resposta local inv[aá]lida/i);
+  assert.equal(h.formHidden(), true);
+  assert.equal(shared.get(key), "G");
+  assert.equal(h.posts.length, 0);
+});
