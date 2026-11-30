@@ -72,7 +72,8 @@ function createHarness(responses, options = {}) {
   };
   const fetch = async (url, init) => {
     if (url === "catalogo.json") return {
-      json: async () => ({ items: options.catalog ?? [defaultItem] }),
+      json: async () => Object.prototype.hasOwnProperty.call(options, "catalogResponse")
+        ? options.catalogResponse : ({ items: options.catalog ?? [defaultItem] }),
     };
     if (url === "data/q133.json") return {
       json: async () => options.questionData ?? ({
@@ -970,4 +971,33 @@ test("recarrega envio incerto e adultera nonce depois de restaurar: nao duplica"
   assert.equal(firstPage.posts[0].client_attempt_id, originalNonce);
   assert.equal(recoveredPage.result().className, "erro");
   assert.match(recoveredPage.result().textContent, /armazenamento local.*alterado ou apagado/i);
+});
+
+
+test("catalogo publico malformado falha fechado sem excecao, POST ou formulario", async () => {
+  const variants = [
+    ["null", null],
+    ["topLevelArray", []],
+    ["missingItems", {}],
+    ["itemsObject", { items: { id: "q133" } }],
+    ["nullRow", { items: [null] }],
+    ["stringRow", { items: ["q133"] }],
+    ["missingIdentity", { items: [{}] }],
+    ["emptyIdentity", { items: [{ id: "", question_id: "" }] }],
+  ];
+  for (const [label, catalogResponse] of variants) {
+    const h = createHarness([], { catalogResponse });
+    await h.bootstrap();
+    assert.equal(h.formHidden(), true, label);
+    assert.match(h.meta(), /Cat[aá]logo p[uú]blico inv[aá]lido/i, label);
+    assert.equal(h.posts.length, 0, label);
+  }
+});
+
+test("catalogo publico vazio conserva erro de questao ausente sem POST", async () => {
+  const h = createHarness([], { catalogResponse: { items: [] } });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /Identificador de quest[aã]o n[aã]o encontrado/i);
+  assert.equal(h.posts.length, 0);
 });

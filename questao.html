@@ -263,7 +263,18 @@ async function iniciar() {
     falha("Não foi possível carregar o catálogo público.");
     return;
   }
-  const items = catalogo.items || [];
+  // O JSON pode chegar como null, objeto sem items ou lista com linhas
+  // corrompidas. Nao deixar um TypeError interromper a pagina em "Carregando";
+  // um catalogo invalido jamais deve disponibilizar formulario ou POST.
+  if (!catalogo || typeof catalogo !== "object" || Array.isArray(catalogo) ||
+      !Array.isArray(catalogo.items) || catalogo.items.some((i) =>
+        !i || typeof i !== "object" || Array.isArray(i) ||
+        typeof i.id !== "string" || !i.id.trim() ||
+        typeof i.question_id !== "string" || !i.question_id.trim())) {
+    falha("Catálogo público inválido. Não é possível selecionar esta questão.");
+    return;
+  }
+  const items = catalogo.items;
 
   const porId = acharItemPorId(items, id);
   let item = porId.item;

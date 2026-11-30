@@ -333,6 +333,35 @@ def test_viewport(browser, url, viewport):
         assert stored == [None, "PAYLOAD_PENDENTE_INTACTO"], stored
         assert len(posts) == 2
 
+        # Malformed catalog must fail closed with a useful visible error;
+        # previously null/items object or null row caused uncaught TypeError.
+        page.unroute("**/catalogo.json")
+        invalid_catalogs = [None, {}, {"items": {}}, {"items": [None]},
+                            {"items": ["q133"]}, {"items": [{}]}]
+        for broken in invalid_catalogs:
+            # Playwright passa Request ao segundo parametro de um callback com
+            # dois args; usar um closure com callback de um unico argumento.
+            def handler_for(payload):
+                def serve(route):
+                    route.fulfill(status=200, content_type="application/json",
+                                  body=json.dumps(payload))
+                return serve
+            page.route("**/catalogo.json", handler_for(broken))
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            page.get_by_text("Catálogo público inválido", exact=False).wait_for()
+            assert page.locator("#form-resposta").is_hidden()
+            assert page.locator("#figura").is_hidden()
+            assert len(posts) == 2, "invalid catalog must never POST"
+            page.unroute("**/catalogo.json")
+        # An empty, structurally valid catalog still reports unknown question.
+        page.route("**/catalogo.json", lambda route: route.fulfill(
+            status=200, content_type="application/json", body='{"items":[]}'))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Identificador de questão não encontrado", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/catalogo.json")
+
         assert not errors, errors
         assert not external, external  # No unrecognized / real network calls.
         print(
@@ -349,6 +378,7 @@ def test_viewport(browser, url, viewport):
             "EXTERNAL_RESOURCE_FAIL_CLOSED",
             "INVALID_LOCAL_ID_FAIL_CLOSED",
             "ORPHANED_PAYLOAD_FAIL_CLOSED",
+            "CATALOG_SCHEMA_FAIL_CLOSED_NO_POST",
             "EXTERNAL_REQUESTS=0",
             "JS_ERRORS=0",
         )
