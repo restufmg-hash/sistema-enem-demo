@@ -523,6 +523,10 @@ async function iniciar() {
   // Restaurar a escolha persistida, tornar o formulario imutavel e explicar que
   // nenhuma persistencia/avaliacao no servidor ocorreu neste modo.
   function mostrarPrimeiraRespostaLocal() {
+    if (!/^[A-E]$/.test(primeira)) {
+      falha("Resposta local inválida. O armazenamento deste navegador está inconsistente; o registro foi bloqueado.");
+      return;
+    }
     for (const rotulo of container.children) {
       const campo = rotulo.querySelector('input[name="alternativa"]');
       if (campo) {
@@ -541,12 +545,20 @@ async function iniciar() {
     resultado.textContent = "Primeira resposta " + primeira +
       " guardada apenas neste navegador. Nenhum registro ou avaliação no servidor foi confirmado; essa primeira escolha não pode ser alterada nesta página.";
   }
-  if (!SILENCIADO.api && primeira !== null) {
-    if (!/^[A-E]$/.test(primeira)) {
-      falha("Resposta local inválida. O armazenamento deste navegador está inconsistente; o registro foi bloqueado.");
-      return;
-    }
-    mostrarPrimeiraRespostaLocal();
+  if (!SILENCIADO.api && primeira !== null) mostrarPrimeiraRespostaLocal();
+  // Uma segunda aba pode registrar a primeira resposta apos esta aba abrir.
+  // Reagir ao evento de storage e bloquear os controles imediatamente, sem
+  // esperar que o estudante tente sobrescrever o primeiro registro.
+  if (!SILENCIADO.api && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (evento) => {
+      if (!evento || evento.key !== chave || evento.newValue === null) return;
+      try { primeira = localStorage.getItem(chave); }
+      catch (_) {
+        falha("Não foi possível consultar a primeira resposta armazenada neste navegador.");
+        return;
+      }
+      if (primeira !== null) mostrarPrimeiraRespostaLocal();
+    });
   }
 
   // Restaurar apenas o formulario de uma tentativa local ainda nao confirmada.
@@ -637,6 +649,20 @@ async function iniciar() {
       return;
     }
     if (!SILENCIADO.api) {
+      // A primeira resposta pode ter sido registrada em outra aba enquanto
+      // esta aguardava. Nunca sobrescrever uma chave que ja existe.
+      let gravadaEmOutraAba;
+      try { gravadaEmOutraAba = localStorage.getItem(chave); }
+      catch (_) {
+        resultado.className = "erro";
+        resultado.textContent = "Não foi possível consultar a primeira resposta neste navegador.";
+        return;
+      }
+      if (gravadaEmOutraAba !== null) {
+        primeira = gravadaEmOutraAba;
+        mostrarPrimeiraRespostaLocal();
+        return;
+      }
       if (primeira === null) {
         try { localStorage.setItem(chave, selecionada.value); primeira = selecionada.value; }
         catch (_) {

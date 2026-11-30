@@ -613,6 +613,75 @@ def test_bfcache_pagehide(browser, url, viewport):
         context.close()
 
 
+def test_local_multitab_first_answer(browser, url, viewport):
+    # Três abas do mesmo navegador partilham o localStorage. Uma delas perde
+    # deliberadamente o evento storage, exercitando o reread antes de gravar.
+    errors, external, posts = [], [], []
+    context = browser.new_context(viewport=viewport)
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    context.route("**/*", local_only)
+    context.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    context.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    context.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    context.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    first, synced, missed = [context.new_page() for _ in range(3)]
+    for page in (first, synced, missed):
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("request", lambda req: posts.append(req.url)
+                if req.method == "POST" else None)
+    missed.add_init_script("""(() => {
+        const original = window.addEventListener;
+        window.addEventListener = function(type, listener, ...opts) {
+            if (type === 'storage') return;  // simulate a missed event
+            return original.call(this, type, listener, ...opts);
+        };
+    })();""")
+    try:
+        for page in (first, synced, missed):
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            assert page.locator("#form-resposta").is_visible()
+        first.locator('input[name="alternativa"][value="A"]').check()
+        first.locator('#form-resposta button[type="submit"]').click()
+        first.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+        assert first.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        # Recebimento real do storage event em outra aba sincroniza a tela.
+        synced.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for(timeout=4000)
+        assert synced.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert synced.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert synced.locator('#form-resposta button[type="submit"]').is_disabled()
+        # Mesmo que o evento entre abas nao seja entregue, o submit consulta
+        # novamente o valor persistido em vez de sobrescrever com B.
+        assert missed.locator('input[name="alternativa"][value="B"]').is_enabled()
+        missed.locator('input[name="alternativa"][value="B"]').check()
+        missed.locator('#form-resposta button[type="submit"]').click()
+        missed.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+        assert missed.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert missed.locator('input[name="alternativa"][value="B"]').is_disabled()
+        for page in (first, synced, missed):
+            assert page.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        assert not posts, posts
+        assert not errors, errors
+        assert not external, external
+        synced.screenshot(path=str(ROOT.parent / (
+            "pr79_multitab_first_" + str(viewport["width"]) + "_wdE587F5.png")),
+            full_page=True)
+        print("S1_BROWSER_MULTITAB_FIRST_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "STORAGE_EVENT_SYNC", "MISSED_EVENT_READBACK_PRESERVES_A",
+              "EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_local_first_answer(browser, url, viewport):
     # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
     # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
@@ -817,13 +886,16 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--bfcache-only" in sys.argv:
+                    if "--multitab-only" in sys.argv:
+                        test_local_multitab_first_answer(browser, url, viewport)
+                    elif "--bfcache-only" in sys.argv:
                         test_bfcache_pagehide(browser, url, viewport)
                     elif "--local-only" in sys.argv:
                         test_local_first_answer(browser, url, viewport)
                     else:
                         test_viewport(browser, url, viewport)
-                if "--local-only" not in sys.argv and "--bfcache-only" not in sys.argv:
+                if not any(flag in sys.argv for flag in (
+                        "--local-only", "--bfcache-only", "--multitab-only")):
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()

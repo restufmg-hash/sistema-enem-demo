@@ -22,6 +22,7 @@ function createHarness(responses, options = {}) {
   const elements = new Map();
   const posts = [];
   const pagehideListeners = [];
+  const storageListeners = [];
   const revokedImageBlobs = [];
   let blobSequence = 0;
   const validImageBytes = FAKE_IMAGE_BYTES;
@@ -158,6 +159,7 @@ function createHarness(responses, options = {}) {
     SISTEMA_ENEM_API: options.apiDisabled ? "" : "https://example.invalid/exec",
     addEventListener(name, listener) {
       if (name === "pagehide") pagehideListeners.push(listener);
+      if (name === "storage") storageListeners.push(listener);
     },
   };
   vm.runInNewContext(code.replace(/iniciar\(\);\s*$/, "iniciar().catch((err) => { window.__bootstrapError = String(err); });"), {
@@ -219,6 +221,9 @@ function createHarness(responses, options = {}) {
     revokedImageBlobs,
     dispatchPagehide(persisted) {
       for (const handler of pagehideListeners) handler({ persisted });
+    },
+    dispatchStorage(key, newValue) {
+      for (const handler of storageListeners) handler({ key, newValue });
     },
     formInputs: () => [
       ...getElement("alternativas").children.map((label) => label.children[0]),
@@ -1259,4 +1264,53 @@ test("pagina com texto-base no BFCache preserva dois PNGs e limpa na saida real"
   assert.deepEqual([...h.revokedImageBlobs].sort(),
     ["blob:simulated-image-qa-1", "blob:simulated-image-qa-2"]);
   assert.equal(h.posts.length, 0);
+});
+
+
+test("duas abas sem API preservam a primeira resposta mesmo com aba atrasada", async () => {
+  const shared = new Map();
+  const first = createHarness([], {apiDisabled:true, localData:shared});
+  const delayed = createHarness([], {apiDisabled:true, localData:shared});
+  await first.ready();
+  await delayed.ready();
+  await first.submit();
+  const firstKey = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  assert.equal(shared.get(firstKey), "A");
+  delayed.option.value = "B";
+  await delayed.submit();
+  assert.equal(shared.get(firstKey), "A", "aba atrasada nao deve sobrescrever A com B");
+  assert.deepEqual(delayed.selectedControls().alternativas, ["A"]);
+  assert.ok(delayed.formInputs().every((node) => node.disabled));
+  assert.match(delayed.result().textContent, /primeira resposta A guardada apenas neste navegador/i);
+  assert.equal(first.posts.length + delayed.posts.length, 0);
+});
+
+test("evento storage sincroniza primeira resposta entre abas antes de enviar", async () => {
+  const shared = new Map();
+  const first = createHarness([], {apiDisabled:true, localData:shared});
+  const other = createHarness([], {apiDisabled:true, localData:shared});
+  await first.ready();
+  await other.ready();
+  await first.submit();
+  const firstKey = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  other.dispatchStorage(firstKey, "A");
+  assert.deepEqual(other.selectedControls().alternativas, ["A"]);
+  assert.ok(other.formInputs().every((node) => node.disabled));
+  assert.equal(other.button.disabled, true);
+  assert.match(other.result().textContent, /primeira resposta A guardada apenas neste navegador/i);
+  assert.equal(first.posts.length + other.posts.length, 0);
+});
+
+test("aba atrasada nao substitui primeira resposta local corrompida por nova opcao", async () => {
+  const shared = new Map();
+  const delayed = createHarness([], {apiDisabled:true, localData:shared});
+  await delayed.ready();
+  const firstKey = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  shared.set(firstKey, "G");
+  delayed.option.value = "B";
+  await delayed.submit();
+  assert.equal(shared.get(firstKey), "G", "nao sobrescrever registro suspeito silenciosamente");
+  assert.equal(delayed.formHidden(), true);
+  assert.match(delayed.meta(), /Resposta local inv[aá]lida/i);
+  assert.equal(delayed.posts.length, 0);
 });
