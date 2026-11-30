@@ -26,7 +26,8 @@
   label.option:hover { border-color: #0d2b45; background: #f7fafd; }
   label.option input { margin-right: .6rem; }
   button { background: #0d2b45; color: #fff; border: 0; border-radius: 10px; padding: .7rem 1.4rem; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: .5rem; }
-  button:hover { background: #14405f; }
+  button:hover:not(:disabled) { background: #14405f; }
+  button:disabled { opacity: .56; cursor: not-allowed; }
   #resultado { margin-top: 1rem; padding: .75rem .9rem; border-radius: 10px; font-weight: 600; display: none; background: #eef2f7; color: #2d3748; border: 1px solid #cbd5e0; }
   #resultado.ok { background: #ecf8ef; color: #1e5b2a; border-color: #b6dfc2; }
   #resultado.erro { background: #fdf0ee; color: #7a2415; border-color: #f2c0b3; }
@@ -649,29 +650,45 @@ async function iniciar() {
       return;
     }
     if (!SILENCIADO.api) {
-      // A primeira resposta pode ter sido registrada em outra aba enquanto
-      // esta aguardava. Nunca sobrescrever uma chave que ja existe.
-      let gravadaEmOutraAba;
-      try { gravadaEmOutraAba = localStorage.getItem(chave); }
-      catch (_) {
+      // Leitura + gravacao nao sao atomicas entre abas distintas; cada aba
+      // poderia observar uma chave vazia antes de outra concluir seu setItem.
+      // Web Locks oferece exclusao mutua real entre contextos da mesma origem.
+      const locks = typeof navigator !== "undefined" ? navigator.locks : null;
+      if (!locks || typeof locks.request !== "function") {
         resultado.className = "erro";
-        resultado.textContent = "Não foi possível consultar a primeira resposta neste navegador.";
+        resultado.textContent = "Este navegador não oferece bloqueio seguro para guardar a primeira resposta. Use um navegador atualizado; nenhum registro foi confirmado.";
         return;
       }
-      if (gravadaEmOutraAba !== null) {
-        primeira = gravadaEmOutraAba;
-        mostrarPrimeiraRespostaLocal();
-        return;
+      envioPendente = true;
+      resultado.textContent = "Aguardando bloqueio seguro para guardar a primeira resposta neste navegador.";
+      const botaoLocal = document.querySelector('#form-resposta button[type="submit"]');
+      if (botaoLocal) botaoLocal.disabled = true;
+      try {
+        await locks.request("sistema_enem_primeira_" + item.question_id,
+          { mode: "exclusive" }, async () => {
+            // A consulta ocorre DENTRO do lock: nao entre leitura e gravacao.
+            const existente = localStorage.getItem(chave);
+            if (existente !== null) {
+              primeira = existente;
+              mostrarPrimeiraRespostaLocal();
+              return;
+            }
+            localStorage.setItem(chave, selecionada.value);
+            const confirmado = localStorage.getItem(chave);
+            if (confirmado === null) {
+              throw new Error("RESPOSTA_LOCAL_NAO_CONFIRMADA");
+            }
+            primeira = confirmado;
+            mostrarPrimeiraRespostaLocal();
+          });
+      } catch (_) {
+        resultado.className = "erro";
+        resultado.textContent = "Não foi possível obter bloqueio seguro ou confirmar a resposta neste navegador. Tente novamente sem fechar a página.";
+      } finally {
+        envioPendente = false;
+        if (botaoLocal && primeira === null &&
+            !document.getElementById("form-resposta").hidden) botaoLocal.disabled = false;
       }
-      if (primeira === null) {
-        try { localStorage.setItem(chave, selecionada.value); primeira = selecionada.value; }
-        catch (_) {
-          resultado.className = "erro";
-          resultado.textContent = "Não foi possível guardar a resposta neste navegador.";
-          return;
-        }
-      }
-      mostrarPrimeiraRespostaLocal();
       return;
     }
     resultado.textContent = "Enviando ao servidor…";

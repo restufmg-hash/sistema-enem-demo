@@ -682,6 +682,101 @@ def test_local_multitab_first_answer(browser, url, viewport):
         context.close()
 
 
+def test_web_locks_simultaneous_first(browser, url, viewport):
+    # O primeiro submit ocupa o Web Lock e fica suspenso ANTES de gravar A.
+    # A segunda aba tenta B em paralelo e deve aguardar, sem criar registro.
+    # Ao liberar A, ambas exibem a primeira escolha A, com formulario fechado.
+    errors, external, posts = [], [], []
+    context = browser.new_context(viewport=viewport)
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    context.route("**/*", local_only)
+    context.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    context.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    context.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    context.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    first, competing = [context.new_page() for _ in range(2)]
+    for page in (first, competing):
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("request", lambda req: posts.append(req.url)
+                if req.method == "POST" else None)
+    first.add_init_script("""(() => {
+      const manager = navigator.locks;
+      if (!manager || !manager.request) {
+        window.__qaLockPatched = false;
+        return;
+      }
+      const nativeRequest = manager.request.bind(manager);
+      manager.request = (name, options, cb) => nativeRequest(name, options,
+        async (lock) => {
+          window.__qaLockAcquired = true;
+          await new Promise(resolve => { window.__qaReleaseLock = resolve; });
+          return cb(lock);
+        });
+      window.__qaLockPatched = true;
+    })();""")
+    try:
+        for page in (first, competing):
+            page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+            assert page.locator("#form-resposta").is_visible()
+            assert page.evaluate("typeof navigator.locks?.request === 'function'")
+        assert first.evaluate("window.__qaLockPatched === true")
+        first.locator('input[name="alternativa"][value="A"]').check()
+        first.locator('#form-resposta button[type="submit"]').click()
+        first.wait_for_function("window.__qaLockAcquired === true", timeout=3500)
+        assert first.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert first.get_by_text("Aguardando bloqueio seguro", exact=False).is_visible()
+        competing.locator('input[name="alternativa"][value="B"]').check()
+        competing.locator('#form-resposta button[type="submit"]').click()
+        competing.get_by_text("Aguardando bloqueio seguro", exact=False).wait_for()
+        assert competing.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert first.evaluate("(key) => localStorage.getItem(key)", first_key) is None
+        assert competing.evaluate("(key) => localStorage.getItem(key)", first_key) is None
+        statuses = None
+        for _ in range(15):
+            statuses = competing.evaluate("""async () => {
+              const locks = await navigator.locks.query();
+              return { held: locks.held.map(x => x.name),
+                       pending: locks.pending.map(x => x.name) };
+            }""")
+            if statuses["held"] and statuses["pending"]:
+                break
+            competing.wait_for_timeout(40)
+        expected = "sistema_enem_primeira_" + question_id
+        assert expected in statuses["held"], statuses
+        assert expected in statuses["pending"], statuses
+        assert not posts, posts
+        first.evaluate("window.__qaReleaseLock()")
+        for page in (first, competing):
+            page.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+            assert page.locator('input[name="alternativa"][value="A"]').is_checked()
+            assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+            assert page.locator('#form-resposta button[type="submit"]').is_disabled()
+            assert page.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        assert not posts, posts
+        assert not errors, errors
+        assert not external, external
+        competing.screenshot(path=str(ROOT.parent / (
+            "pr79_web_locks_atomic_" + str(viewport["width"]) + "_wd34D8.png")),
+            full_page=True)
+        print("S1_BROWSER_WEB_LOCKS_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "HELD_AND_PENDING_SAME_CANONICAL_LOCK",
+              "COMPETING_FIRST_ANSWER_A_WINS_OVER_B",
+              "STORAGE_BEFORE_RELEASE_EMPTY",
+              "EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_local_first_answer(browser, url, viewport):
     # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
     # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
@@ -886,7 +981,9 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    if "--multitab-only" in sys.argv:
+                    if "--web-locks-only" in sys.argv:
+                        test_web_locks_simultaneous_first(browser, url, viewport)
+                    elif "--multitab-only" in sys.argv:
                         test_local_multitab_first_answer(browser, url, viewport)
                     elif "--bfcache-only" in sys.argv:
                         test_bfcache_pagehide(browser, url, viewport)
@@ -895,7 +992,8 @@ def main():
                     else:
                         test_viewport(browser, url, viewport)
                 if not any(flag in sys.argv for flag in (
-                        "--local-only", "--bfcache-only", "--multitab-only")):
+                        "--local-only", "--bfcache-only", "--multitab-only",
+                        "--web-locks-only")):
                     test_timeout_local(browser, url, server)
             finally:
                 browser.close()

@@ -21,6 +21,7 @@ function createHarness(responses, options = {}) {
   const sessionData = options.sessionData ?? new Map();
   const elements = new Map();
   const posts = [];
+  const localLockCalls = [];
   const pagehideListeners = [];
   const storageListeners = [];
   const revokedImageBlobs = [];
@@ -164,6 +165,12 @@ function createHarness(responses, options = {}) {
   };
   vm.runInNewContext(code.replace(/iniciar\(\);\s*$/, "iniciar().catch((err) => { window.__bootstrapError = String(err); });"), {
     window,
+    navigator: options.noWebLocks ? {} : { locks: options.lockManager ?? {
+      async request(name, opts, callback) {
+        localLockCalls.push({ name, mode: opts.mode });
+        return callback({name, mode: opts.mode});
+      },
+    } },
     document, location: { search: options.search ?? "?id=q133" }, URLSearchParams,
     fetch,
     sessionStorage: options.noSessionStorage
@@ -218,7 +225,7 @@ function createHarness(responses, options = {}) {
   }
   return {
     key, posts, localData, sessionData, button, option, confidence, submit, ready, bootstrap,
-    revokedImageBlobs,
+    revokedImageBlobs, localLockCalls,
     dispatchPagehide(persisted) {
       for (const handler of pagehideListeners) handler({ persisted });
     },
@@ -1313,4 +1320,73 @@ test("aba atrasada nao substitui primeira resposta local corrompida por nova opc
   assert.equal(delayed.formHidden(), true);
   assert.match(delayed.meta(), /Resposta local inv[aá]lida/i);
   assert.equal(delayed.posts.length, 0);
+});
+
+
+test("sem Web Locks nao registra primeira resposta local sem garantia de exclusividade", async () => {
+  const h = createHarness([], {apiDisabled:true, noWebLocks:true});
+  await h.submit();
+  assert.equal(h.localData.size, 0, "nunca gravar a primeira resposta sem exclusividade");
+  assert.match(h.result().textContent, /bloqueio seguro|navegador atualizado/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("falha na aquisicao do lock preserva resposta vazia e oferece nova tentativa", async () => {
+  const lockManager = {async request() {throw new Error("Lock unavailable");}};
+  const h = createHarness([], {apiDisabled:true,lockManager});
+  await h.submit();
+  assert.equal(h.localData.size, 0);
+  assert.match(h.result().textContent, /bloqueio seguro|tent[e]? novamente/i);
+  assert.equal(h.button.disabled, false);
+  assert.equal(h.posts.length, 0);
+});
+
+test("duas abas concorrentes solicitam lock exclusivo por identidade canonica", async () => {
+  const shared = new Map();
+  const requested = [];
+  let tail = Promise.resolve();
+  let unlockFirst;
+  const holdFirst = new Promise((resolve) => {unlockFirst = resolve;});
+  let lockedFirst;
+  const acquiredFirst = new Promise((resolve) => {lockedFirst = resolve;});
+  const lockManager = {
+    request(name,opts,callback) {
+      requested.push({name,mode:opts.mode});
+      const prev = tail;
+      let release;
+      tail = new Promise((resolve) => {release = resolve;});
+      const myIndex = requested.length;
+      return (async () => {
+        await prev;
+        try {
+          if (myIndex === 1) { lockedFirst(); await holdFirst; }
+          return await callback({name,mode:opts.mode});
+        } finally { release(); }
+      })();
+    },
+  };
+  const a = createHarness([], {apiDisabled:true,localData:shared,lockManager});
+  const b = createHarness([], {apiDisabled:true,localData:shared,lockManager});
+  await Promise.all([a.ready(), b.ready()]);
+  a.option.value = "A";
+  b.option.value = "B";
+  const sA = a.submit();
+  const sB = b.submit();
+  // submit() espera uma volta do event loop de bootstrap no harness VM.
+  // Dar tempo as duas abas para pedirem o Web Lock antes da primeira liberacao.
+  for (let tick = 0; tick < 8 && requested.length === 0; tick += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  // Antes do fim do primeiro lock, a outra aba ainda nao pode salvar nada.
+  if (requested.length > 0) await acquiredFirst;
+  assert.equal(shared.size,0);
+  assert.ok(requested.length>=1,"a submissao local deve pedir lock exclusivo");
+  unlockFirst();
+  await Promise.all([sA,sB]);
+  assert.deepEqual(requested.map(x=>x.mode), ["exclusive","exclusive"]);
+  assert.equal(requested[0].name,requested[1].name,"a mesma questao deve compartilhar um lock");
+  assert.match(requested[0].name,/enem:2024:regular_nacional:d2:q133/);
+  assert.equal(shared.get("sistema_enem_primeira_enem:2024:regular_nacional:d2:q133"),"A");
+  assert.match(b.result().textContent,/Primeira resposta A guardada apenas neste navegador/);
+  assert.equal(a.posts.length+b.posts.length,0);
 });
