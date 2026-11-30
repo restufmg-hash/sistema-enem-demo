@@ -4,6 +4,7 @@ Execute fora do Codespaces, com Playwright Python/Chromium disponíveis:
     python tests/test_s1_attempt_browser.py
 Todas as chamadas externas são abortadas; o endpoint de tentativas é simulado.
 """
+import hashlib
 import json
 import threading
 import time
@@ -67,6 +68,13 @@ question_id = catalog["items"][0]["question_id"]
 fixture_png = (ROOT / "assets" /
                "enem2025_d1_cdazul_q016_enunciado_p09_direita.png").read_bytes()
 assert fixture_png.startswith(b"\x89PNG\r\n\x1a\n")
+fixture_sha = hashlib.sha256(fixture_png).hexdigest().upper()
+# Segundo PNG valido diferente: antes do gate SHA, o navegador exibiria a
+# imagem de outra questao e permitiria enviar A-E com o enunciado trocado.
+wrong_png = (ROOT / "assets" / "enem2024_d2_cdamarelo_q091_integral.png").read_bytes()
+assert wrong_png.startswith(b"\x89PNG\r\n\x1a\n")
+assert hashlib.sha256(wrong_png).hexdigest().upper() != fixture_sha
+catalog["items"][0]["sha256_imagem"] = fixture_sha
 nonce_key = "sistema_enem_attempt_" + question_id
 first_key = "sistema_enem_primeira_" + question_id
 
@@ -427,11 +435,41 @@ def test_viewport(browser, url, viewport):
         page.unroute("**/catalogo.json")
         page.route("**/catalogo.json", lambda route: route.fulfill(json={
             "items": [{**catalog["items"][0],
-                       "imagem_texto": "assets/texto-ficticio.png"}]}))
+                       "imagem_texto": "assets/texto-ficticio.png",
+                       "sha256_imagem_texto": hashlib.sha256(b"not-a-png").hexdigest().upper()}]}))
         page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
             status=200, content_type="image/png", body=b"not-a-png"))
         page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
         page.get_by_text("Não foi possível carregar a imagem oficial", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura_texto").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/assets/texto-ficticio.png")
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+
+        # Imagem alternativa ainda pode ser PNG valido, mas de OUTRA questao;
+        # hash declarado do ativo INEP tem de corresponder aos bytes exibidos.
+        page.unroute("**/assets/imagem-ficticia.png")
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=wrong_png))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível confirmar a integridade da imagem oficial", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/assets/imagem-ficticia.png")
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=fixture_png))
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json={
+            "items": [{**catalog["items"][0],
+                       "imagem_texto": "assets/texto-ficticio.png",
+                       "sha256_imagem_texto": fixture_sha}]}))
+        page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=wrong_png))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível confirmar a integridade da imagem oficial", exact=False).wait_for()
         assert page.locator("#form-resposta").is_hidden()
         assert page.locator("#figura_texto").is_hidden()
         assert len(posts) == 2
@@ -462,7 +500,8 @@ def test_viewport(browser, url, viewport):
         page.unroute("**/catalogo.json")
         page.route("**/catalogo.json", lambda route: route.fulfill(json={
             "items": [{**catalog["items"][0],
-                       "imagem_texto": "assets/texto-ficticio.png"}]}))
+                       "imagem_texto": "assets/texto-ficticio.png",
+                       "sha256_imagem_texto": fixture_sha}]}))
         page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
             status=200, content_type="image/png", body=fixture_png))
         page.goto(url + "/questao.html?id=q133&qaHangImage=enunciado_texto",
@@ -495,6 +534,7 @@ def test_viewport(browser, url, viewport):
             "GET_HTTP_503_CATALOG_AND_ALTERNATIVES_BLOCKED_NO_POST",
             "OFFICIAL_IMAGE_AND_TEXT_BASE_DECODE_FAIL_CLOSED_NO_POST",
             "IMAGE_DECODE_DEADLINE_NO_POST_BOTH_IMAGES",
+            "IMAGE_SHA256_MAIN_AND_TEXT_FAIL_CLOSED_NO_POST",
             "EXTERNAL_REQUESTS=0",
             "JS_ERRORS=0",
         )

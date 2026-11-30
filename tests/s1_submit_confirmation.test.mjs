@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,9 @@ const base = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const html = readFileSync(resolve(base, "questao.html"), "utf8");
 const code = html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
 assert.ok(code, "script embutido da página deve existir");
+// Bytes sinteticos constantes exclusivamente para o mock de integridade.
+const FAKE_IMAGE_BYTES = Buffer.from("PNG-publico-sintetico-para-QA-reprodutivel");
+const FAKE_IMAGE_SHA = createHash("sha256").update(FAKE_IMAGE_BYTES).digest("hex").toUpperCase();
 
 function createHarness(responses, options = {}) {
   const questionId = "enem:2024:regular_nacional:d2:q133";
@@ -17,6 +21,8 @@ function createHarness(responses, options = {}) {
   const sessionData = options.sessionData ?? new Map();
   const elements = new Map();
   const posts = [];
+  const validImageBytes = FAKE_IMAGE_BYTES;
+  const imageSha = FAKE_IMAGE_SHA;
   let uuid = 0;
 
   function element() {
@@ -79,7 +85,10 @@ function createHarness(responses, options = {}) {
     id: "q133", question_id: questionId, numero_oficial: 133,
     ano: 2024, prova: "ENEM", pagina: 15, area: "CN",
     fonte: "INEP", imagem: "assets/q133.png", data: "data/q133.json",
-    ...(options.withTextBase ? { imagem_texto: "assets/texto-ficticio.png" } : {}),
+    sha256_imagem: imageSha,
+    ...(options.withTextBase ? { imagem_texto: "assets/texto-ficticio.png",
+      sha256_imagem_texto: imageSha } : {}),
+    ...options.catalogItemOverrides,
     occurrence: {
       ano: 2024, dia: 2, caderno: "cdamarelo",
       cor: "amarelo", idioma: null, numero_oficial: 133,
@@ -92,6 +101,15 @@ function createHarness(responses, options = {}) {
       json: async () => Object.prototype.hasOwnProperty.call(options, "catalogResponse")
         ? options.catalogResponse : ({ items: options.catalog ?? [defaultItem] }),
     };
+    if (url === "assets/q133.png" || url === "assets/texto-ficticio.png") {
+      const value = options.assetBytesOverride?.[url] ?? validImageBytes;
+      const bytes = Buffer.from(value);
+      return {
+        ok: true, status: 200,
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength),
+      };
+    }
     if (url === "data/q133.json") return {
       ok: (options.dataHttpStatus ?? 200) >= 200 && (options.dataHttpStatus ?? 200) < 300,
       status: options.dataHttpStatus ?? 200,
@@ -148,7 +166,22 @@ function createHarness(responses, options = {}) {
           setItem() { throw new Error("Indisponível"); },
           removeItem() { throw new Error("Indisponível"); } }
       : store(localData),
-    crypto: { randomUUID: () => "nonce-" + String(++uuid).padStart(4, "0") },
+    crypto: {
+      randomUUID: () => "nonce-" + String(++uuid).padStart(4, "0"),
+      ...(!options.noWebCrypto ? {
+        subtle: {
+          digest: async (_alg, bytes) => {
+            const hash = createHash("sha256").update(Buffer.from(bytes)).digest();
+            return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
+          },
+        },
+      } : {}),
+    },
+    URL: {
+      createObjectURL: () => "blob:simulated-image-qa",
+      revokeObjectURL() {},
+    },
+    Blob,
     ...(options.testAbortDelayMs != null ? { AbortController } : {}),
     // Expor temporizadores reais ao VM e comprimir apenas o prazo de imagem
     // nos testes de timeout. Testes de POST mantem timeout falso original.
@@ -653,6 +686,7 @@ test("alias em lista usa somente igualdade exata e não correspondência parcial
     id: "q133", question_id: "enem:2024:regular_nacional:d2:q133",
     numero_oficial: 133, ano: 2024, prova: "ENEM", pagina: 15,
     area: "CN", fonte: "INEP", imagem: "assets/q133.png", data: "data/q133.json",
+    sha256_imagem: FAKE_IMAGE_SHA,
     aliases: ["alias-q133-completo"],
   };
   const exact = createHarness([], {
@@ -1111,5 +1145,34 @@ test("texto-base nunca termina: prazo de carregamento impede resposta parcial", 
   await h.bootstrap();
   assert.equal(h.formHidden(), true);
   assert.match(h.meta(), /O carregamento da imagem oficial demorou demais/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("PNG valido substituido por outra imagem valida nao habilita formulario", async () => {
+  const h = createHarness([], { assetBytesOverride: {
+    "assets/q133.png": Buffer.from("imagem-valida-diferente-do-arquivo-oficial"),
+  } });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel confirmar a integridade da imagem oficial/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("texto-base trocado sem alterar PNG principal nao habilita formulario", async () => {
+  const h = createHarness([], { withTextBase: true, assetBytesOverride: {
+    "assets/texto-ficticio.png": Buffer.from("texto-base-alterado"),
+  } });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel confirmar a integridade da imagem oficial/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("sem WebCrypto nao assumir autenticidade das imagens nem permitir POST", async () => {
+  const h = createHarness([], { noWebCrypto: true });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel confirmar a integridade da imagem oficial/i);
   assert.equal(h.posts.length, 0);
 });

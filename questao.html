@@ -224,6 +224,31 @@ function idTentativa(questionId) {
   } catch (_) { return { id: novo(), chave: null }; }
 }
 
+// O rodape publica SHA-256 dos PNGs oficiais. Conferir esses hashes antes
+// de permitir que a imagem seja exibida ou que uma alternativa seja enviada.
+// Usar um Blob criado dos MESMOS bytes autenticados que o navegador exibira,
+// em vez de conferir uma segunda resposta que poderia diferir da imagem visivel.
+async function carregarImagemOficialAutenticada(elemento, caminho, esperado, urls, signal) {
+  if (typeof esperado !== "string" || !/^[a-f0-9]{64}$/i.test(esperado) ||
+      !crypto || !crypto.subtle || typeof crypto.subtle.digest !== "function" ||
+      typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    throw new Error("IMAGEM_INTEGRIDADE");
+  }
+  const resposta = await fetch(caminho, {
+    cache: "no-store", ...(signal ? { signal } : {}),
+  });
+  if (!resposta.ok) throw new Error("IMAGEM_CARREGAMENTO");
+  const bytes = await resposta.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest),
+    (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  if (hex !== esperado.toUpperCase()) throw new Error("IMAGEM_INTEGRIDADE");
+  const urlVerificada = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  urls.push(urlVerificada);
+  elemento.src = urlVerificada;
+  await elemento.decode();
+}
+
 async function iniciar() {
   const params = new URLSearchParams(location.search);
   // Um numero invalido ou um parametro repetido nao e um filtro ausente.
@@ -359,15 +384,11 @@ async function iniciar() {
 
   const imgTexto = document.getElementById("enunciado_texto");
   if (item.imagem_texto) {
-    imgTexto.src = item.imagem_texto;
     imgTexto.alt = item.alt_texto || ("Texto-base da questão " + item.numero_oficial + " do ENEM " + item.ano + ".");
-    mostrar(document.getElementById("figura_texto"), true);
   }
 
   const img = document.getElementById("enunciado");
-  img.src = item.imagem;
   img.alt = item.alt || ("Questão " + item.numero_oficial + " do ENEM " + item.ano + ".");
-  mostrar(document.getElementById("figura"), true);
 
   document.getElementById("fonte").textContent =
     "Fonte oficial: " + item.fonte + ", página " + item.pagina +
@@ -406,10 +427,21 @@ async function iniciar() {
   // sem resposta: todas as imagens requeridas compartilham um unico prazo.
   // O timeout nao ativa formulario nem presume que a questao foi exibida.
   let timerImagem = null;
+  const urlsImagem = [];
+  const cancelamentoImagem = typeof AbortController === "function"
+    ? new AbortController() : null;
+  const sinalImagem = cancelamentoImagem ? cancelamentoImagem.signal : null;
+  let imagensVerificadas = false;
   try {
-    const decodificacoes = [img.decode()];
-    if (item.imagem_texto) decodificacoes.push(imgTexto.decode());
-    const carregamento = Promise.all(decodificacoes);
+    const carregamentos = [
+      carregarImagemOficialAutenticada(img, item.imagem,
+        item.sha256_imagem, urlsImagem, sinalImagem),
+    ];
+    if (item.imagem_texto) {
+      carregamentos.push(carregarImagemOficialAutenticada(imgTexto, item.imagem_texto,
+        item.sha256_imagem_texto, urlsImagem, sinalImagem));
+    }
+    const carregamento = Promise.all(carregamentos);
     if (typeof setTimeout === "function") {
       await Promise.race([
         carregamento,
@@ -420,13 +452,29 @@ async function iniciar() {
     } else {
       await carregamento;
     }
+    imagensVerificadas = true;
+    mostrar(document.getElementById("figura"), true);
+    if (item.imagem_texto) mostrar(document.getElementById("figura_texto"), true);
   } catch (erro) {
     falha(erro && erro.message === "IMAGEM_TIMEOUT"
       ? "O carregamento da imagem oficial demorou demais. Confira sua conexão e recarregue a questão."
-      : "Não foi possível carregar a imagem oficial da questão ou do texto-base. Tente novamente.");
+      : erro && erro.message === "IMAGEM_INTEGRIDADE"
+        ? "Não foi possível confirmar a integridade da imagem oficial. Recarregue a questão."
+        : "Não foi possível carregar a imagem oficial da questão ou do texto-base. Tente novamente.");
     return;
   } finally {
     if (timerImagem !== null && typeof clearTimeout === "function") clearTimeout(timerImagem);
+    if (!imagensVerificadas) {
+      if (cancelamentoImagem) cancelamentoImagem.abort();
+      for (const url of urlsImagem) URL.revokeObjectURL(url);
+    }
+  }
+  // Liberar URLs verificadas somente quando a pagina for encerrada; revogar
+  // durante o uso poderia invalidar o PNG exibido ao estudante.
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", () => {
+      for (const url of urlsImagem) URL.revokeObjectURL(url);
+    }, { once: true });
   }
 
   const container = document.getElementById("alternativas");
