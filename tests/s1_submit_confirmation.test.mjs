@@ -198,8 +198,8 @@ test("JSON malformado conserva identificador e nao exibe feedback", async () => 
 test("falha na limpeza após recibo nunca deixa nonce solto para novo POST", async () => {
   const receipt = { body: { persisted: true, correct: false, official_status: "valid" } };
 
-  // Se o nonce não puder ser removido, ambos os valores ainda existem:
-  // reenvio reaproveita a mesma identidade e o mesmo payload.
+  // Se o nonce não puder ser removido, ambos os valores permanecem;
+  // sem segundo POST na página, mas replay na recarga conserva a identidade.
   const key = "sistema_enem_attempt_enem:2024:regular_nacional:d2:q133";
   const blockedNonce = createHarness([receipt, receipt], {
     removeFailureFor: key,
@@ -208,10 +208,10 @@ test("falha na limpeza após recibo nunca deixa nonce solto para novo POST", asy
   assert.equal(blockedNonce.result().className, "ok");
   assert.equal(blockedNonce.sessionData.has(key), true);
   assert.equal(blockedNonce.sessionData.has(key + "_payload"), true);
-  const original = blockedNonce.posts[0];
   await blockedNonce.submit();
-  assert.equal(blockedNonce.posts.length, 2);
-  assert.deepEqual(blockedNonce.posts[1], original);
+  assert.equal(blockedNonce.posts.length, 1);
+  assert.equal(blockedNonce.button.disabled, true);
+  assert.equal(blockedNonce.result().className, "ok");
 
   // Se somente o payload não puder ser removido, o nonce já foi apagado.
   // O payload órfão bloqueia novo UUID, em vez de duplicar uma gravação.
@@ -224,8 +224,9 @@ test("falha na limpeza após recibo nunca deixa nonce solto para novo POST", asy
   assert.equal(blockedPayload.sessionData.has(key + "_payload"), true);
   await blockedPayload.submit();
   assert.equal(blockedPayload.posts.length, 1);
-  assert.equal(blockedPayload.result().className, "erro");
-  assert.match(blockedPayload.result().textContent, /pendente sem identificador local/);
+  assert.equal(blockedPayload.button.disabled, true);
+  assert.equal(blockedPayload.result().className, "ok");
+  assert.match(blockedPayload.result().textContent, /registrada no servidor/);
 });
 
 test("POST sem resposta expira, libera o botão e preserva nonce no replay", async () => {
@@ -804,4 +805,19 @@ test("recibo confirmado nao permite segundo POST acidental na mesma tela", async
   await h.submit();
   assert.equal(h.posts.length, 1, "novo nonce/POST para o mesmo clique após confirmação deve ser evitado");
   assert.match(h.result().textContent, /registrad|confirmad/i);
+});
+
+test("recibo confirmado bloqueia novo POST mesmo quando a limpeza local falha", async () => {
+  const key = "sistema_enem_attempt_enem:2024:regular_nacional:d2:q133";
+  const receipt = { body: { persisted: true, correct: true, official_status: "valid" } };
+  for (const failedKey of [key, key + "_payload"]) {
+    const h = createHarness([receipt, receipt], { removeFailureFor: failedKey });
+    await h.submit();
+    assert.equal(h.posts.length, 1);
+    assert.equal(h.result().className, "ok");
+    assert.equal(h.button.disabled, true, "recibo positivo precisa bloquear envio mesmo sob erro no storage");
+    await h.submit();
+    assert.equal(h.posts.length, 1, "nao deve fazer replay desnecessario após recibo confirmado");
+    assert.match(h.result().textContent, /registrad|confirmad/i);
+  }
 });

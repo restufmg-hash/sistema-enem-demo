@@ -450,7 +450,7 @@ async function iniciar() {
 
   let envioPendente = false;
   // Evita um segundo POST acidental na mesma tela depois do recibo positivo.
-  // Se a limpeza local falhar, o nonce ainda e reutilizavel em replay seguro.
+  // Limpeza local pode falhar: preservar estado para replay apos recarga.
   let envioConfirmadoNaPagina = false;
   document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
@@ -546,6 +546,9 @@ async function iniciar() {
       if (!reciboPersistido(corpo, item.question_id, tentativa.id)) {
         throw new Error("RECIBO_PERSISTENCIA_NAO_CONFIRMADO");
       }
+      // Recibo remoto positivo e suficiente para impedir outro POST nesta tela.
+      // Nao depender da integridade do sessionStorage para esse bloqueio.
+      envioConfirmadoNaPagina = true;
       try {
         if (tentativa.chave) {
           // Remover o nonce primeiro: se a limpeza do payload falhar depois,
@@ -553,9 +556,7 @@ async function iniciar() {
           // Se a remoção do nonce falhar, manter ambos para replay idempotente.
           sessionStorage.removeItem(tentativa.chave);
           sessionStorage.removeItem(tentativa.chave + "_payload");
-          // Confirmar ambas as exclusoes antes de impedir novo POST nesta tela.
-          envioConfirmadoNaPagina = sessionStorage.getItem(tentativa.chave) === null &&
-            sessionStorage.getItem(tentativa.chave + "_payload") === null;
+          // A limpeza e apenas best-effort; nao altera a confirmacao do servidor.
         }
       } catch (_) { /* sem sessionStorage */ }
       // A primeira resposta local so e registrada apos confirmacao do servidor.
