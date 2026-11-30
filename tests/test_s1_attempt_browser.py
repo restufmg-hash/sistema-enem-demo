@@ -62,6 +62,11 @@ alternativas = {
     ],
 }
 question_id = catalog["items"][0]["question_id"]
+# Reaproveitar PNG INEP público já existente como fixture local:
+# o cenário de QA não deve depender de URLs fictícias com HTTP 404.
+fixture_png = (ROOT / "assets" /
+               "enem2025_d1_cdazul_q016_enunciado_p09_direita.png").read_bytes()
+assert fixture_png.startswith(b"\x89PNG\r\n\x1a\n")
 nonce_key = "sistema_enem_attempt_" + question_id
 first_key = "sistema_enem_primeira_" + question_id
 
@@ -87,6 +92,8 @@ def test_viewport(browser, url, viewport):
     ))
     page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
     page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
 
     def fake_post(route):
         assert route.request.method == "POST"
@@ -283,6 +290,8 @@ def test_viewport(browser, url, viewport):
         page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
         page.unroute("**/data/q133.json")
         page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=fixture_png))
 
         # Uma sessao antiga em formato de formula nao deve sair em POST.
         page.evaluate("""() => localStorage.setItem(
@@ -384,6 +393,38 @@ def test_viewport(browser, url, viewport):
         assert page.locator("#figura").is_hidden()
         assert len(posts) == 2
         page.unroute("**/data/q133.json")
+        page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+
+        # Sem o enunciado oficial nao se deve habilitar resposta; antes havia
+        # form com alternativas mesmo quando a imagem respondia HTTP 404.
+        page.unroute("**/assets/imagem-ficticia.png")
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=404, content_type="image/png", body=b""))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível carregar a imagem oficial", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/assets/imagem-ficticia.png")
+        page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=fixture_png))
+
+        # Uma imagem de texto-base opcional inválida também torna a questão
+        # incompleta, mesmo que o PNG principal seja válido.
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json={
+            "items": [{**catalog["items"][0],
+                       "imagem_texto": "assets/texto-ficticio.png"}]}))
+        page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=b"not-a-png"))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.get_by_text("Não foi possível carregar a imagem oficial", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura_texto").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/assets/texto-ficticio.png")
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
 
         assert not errors, errors
         assert not external, external  # No unrecognized / real network calls.
@@ -403,6 +444,7 @@ def test_viewport(browser, url, viewport):
             "ORPHANED_PAYLOAD_FAIL_CLOSED",
             "CATALOG_SCHEMA_FAIL_CLOSED_NO_POST",
             "GET_HTTP_503_CATALOG_AND_ALTERNATIVES_BLOCKED_NO_POST",
+            "OFFICIAL_IMAGE_AND_TEXT_BASE_DECODE_FAIL_CLOSED_NO_POST",
             "EXTERNAL_REQUESTS=0",
             "JS_ERRORS=0",
         )
@@ -432,6 +474,8 @@ def test_timeout_local(browser, url, server):
     ))
     page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
     page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
     page.add_init_script("""(() => {
         const original = window.setTimeout.bind(window);
         window.setTimeout = (callback, ms, ...args) =>

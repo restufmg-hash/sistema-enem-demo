@@ -397,6 +397,17 @@ async function iniciar() {
     return;
   }
 
+  // Uma imagem 404/corrompida pode deixar o aluno sem enunciado enquanto as
+  // alternativas carregam corretamente. Nunca habilitar envio antes de o
+  // navegador confirmar a decodificacao do enunciado e do texto-base opcional.
+  try {
+    await img.decode();
+    if (item.imagem_texto) await imgTexto.decode();
+  } catch (_) {
+    falha("Não foi possível carregar a imagem oficial da questão ou do texto-base. Tente novamente.");
+    return;
+  }
+
   const container = document.getElementById("alternativas");
   container.textContent = "";
   for (const opcao of opcoes) {

@@ -23,6 +23,11 @@ function createHarness(responses, options = {}) {
     return {
       hidden: false, className: "", textContent: "", innerHTML: "",
       disabled: false, style: {}, children: [],
+      async decode() {
+        if (options.imageDecodeFailureFor === this.id) {
+          throw new Error("Imagem indisponivel no teste");
+        }
+      },
       appendChild(node) { this.children.push(node); },
       querySelector(selector) {
         return this.children.find((node) => node?.name &&
@@ -33,7 +38,11 @@ function createHarness(responses, options = {}) {
     };
   }
   const getElement = (id) => {
-    if (!elements.has(id)) elements.set(id, element());
+    if (!elements.has(id)) {
+      const node = element();
+      node.id = id;
+      elements.set(id, node);
+    }
     return elements.get(id);
   };
   const option = { value: "A" };
@@ -65,6 +74,7 @@ function createHarness(responses, options = {}) {
     id: "q133", question_id: questionId, numero_oficial: 133,
     ano: 2024, prova: "ENEM", pagina: 15, area: "CN",
     fonte: "INEP", imagem: "assets/q133.png", data: "data/q133.json",
+    ...(options.withTextBase ? { imagem_texto: "assets/texto-ficticio.png" } : {}),
     occurrence: {
       ano: 2024, dia: 2, caderno: "cdamarelo",
       cor: "amarelo", idioma: null, numero_oficial: 133,
@@ -1020,5 +1030,23 @@ test("GET 503 com alternativas JSON validas nunca libera resposta", async () => 
   await h.bootstrap();
   assert.equal(h.formHidden(), true, "HTTP 503 nao e resposta de alternativas utilizavel");
   assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar as alternativas/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("imagem oficial 404 bloqueia formulario antes de registrar resposta", async () => {
+  const h = createHarness([], { imageDecodeFailureFor: "enunciado" });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true, "foto oficial indisponivel deve bloquear formulario");
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar a imagem oficial/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("imagem de texto-base 404 bloqueia formulario antes de registrar resposta", async () => {
+  const h = createHarness([], { withTextBase: true,
+    imageDecodeFailureFor: "enunciado_texto" });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true, "texto-base indispensavel indisponivel bloqueia envio");
+  assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar a imagem oficial/i);
   assert.equal(h.posts.length, 0);
 });
