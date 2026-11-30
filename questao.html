@@ -512,6 +512,37 @@ async function iniciar() {
   let primeira = null;
   try { primeira = localStorage.getItem(chave); } catch (_) { primeira = null; }
 
+  // Quando nao ha API configurada, so existe UM registro da primeira resposta
+  // no navegador. Nao alegar que uma selecao posterior foi salva ou conferida.
+  // Restaurar a escolha persistida, tornar o formulario imutavel e explicar que
+  // nenhuma persistencia/avaliacao no servidor ocorreu neste modo.
+  function mostrarPrimeiraRespostaLocal() {
+    for (const rotulo of container.children) {
+      const campo = rotulo.querySelector('input[name="alternativa"]');
+      if (campo) {
+        campo.checked = campo.value === primeira;
+        campo.disabled = true;
+      }
+    }
+    for (const rotulo of confiancaContainer.children) {
+      const campo = rotulo.querySelector('input[name="confianca"]');
+      if (campo) campo.disabled = true;
+    }
+    const botao = document.querySelector('#form-resposta button[type="submit"]');
+    if (botao) botao.disabled = true;
+    resultado.style.display = "block";
+    resultado.className = "";
+    resultado.textContent = "Primeira resposta " + primeira +
+      " guardada apenas neste navegador. Nenhum registro ou avaliação no servidor foi confirmado; essa primeira escolha não pode ser alterada nesta página.";
+  }
+  if (!SILENCIADO.api && primeira !== null) {
+    if (!/^[A-E]$/.test(primeira)) {
+      falha("Resposta local inválida. O armazenamento deste navegador está inconsistente; o registro foi bloqueado.");
+      return;
+    }
+    mostrarPrimeiraRespostaLocal();
+  }
+
   // Restaurar apenas o formulario de uma tentativa local ainda nao confirmada.
   // Isto NAO demonstra que o servidor tenha gravado nem recuperado a tentativa.
   let formularioPendenteRestaurado = false;
@@ -575,6 +606,12 @@ async function iniciar() {
   document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
     if (envioPendente) return;
+    // O formulario local pode ser acionado por eventos mesmo com o botao
+    // desabilitado; nunca atribuir uma segunda resposta ao primeiro registro.
+    if (!SILENCIADO.api && primeira !== null) {
+      mostrarPrimeiraRespostaLocal();
+      return;
+    }
     if (envioConfirmadoNaPagina) {
       resultado.style.display = "block";
       resultado.className = "ok";
@@ -602,7 +639,7 @@ async function iniciar() {
           return;
         }
       }
-      resultado.textContent = "Resposta registrada neste navegador. A conferência e o feedback acontecem no servidor; o feedback ainda não está disponível nesta página.";
+      mostrarPrimeiraRespostaLocal();
       return;
     }
     resultado.textContent = "Enviando ao servidor…";

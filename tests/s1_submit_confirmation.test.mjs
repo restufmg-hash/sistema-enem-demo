@@ -151,7 +151,7 @@ function createHarness(responses, options = {}) {
     };
   };
 
-  const window = { SISTEMA_ENEM_API: "https://example.invalid/exec" };
+  const window = { SISTEMA_ENEM_API: options.apiDisabled ? "" : "https://example.invalid/exec" };
   vm.runInNewContext(code.replace(/iniciar\(\);\s*$/, "iniciar().catch((err) => { window.__bootstrapError = String(err); });"), {
     window,
     document, location: { search: options.search ?? "?id=q133" }, URLSearchParams,
@@ -1174,5 +1174,50 @@ test("sem WebCrypto nao assumir autenticidade das imagens nem permitir POST", as
   await h.bootstrap();
   assert.equal(h.formHidden(), true);
   assert.match(h.meta(), /N[aã]o foi poss[ií]vel confirmar a integridade da imagem oficial/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("sem API a primeira resposta e congelada no navegador sem simular nova gravacao", async () => {
+  const h = createHarness([], { apiDisabled: true });
+  await h.submit();
+  const firstKey = "sistema_enem_primeira_enem:2024:regular_nacional:d2:q133";
+  assert.equal(h.localData.get(firstKey), "A");
+  assert.match(h.result().textContent, /primeira resposta.*A.*apenas neste navegador/i);
+  assert.ok(h.formInputs().every((node) => node.disabled));
+  assert.equal(h.button.disabled, true);
+  h.option.value = "B";
+  await h.submit();
+  assert.equal(h.localData.get(firstKey), "A", "nao sobrescrever primeira resposta");
+  assert.match(h.result().textContent, /primeira resposta.*A.*apenas neste navegador/i,
+    "apos clique posterior, a mensagem ainda precisa refletir A, nao B");
+  assert.equal(h.posts.length, 0);
+});
+
+test("sem API apos reload recupera e bloqueia primeira resposta persistida", async () => {
+  const localData = new Map([
+    ["sistema_enem_primeira_enem:2024:regular_nacional:d2:q133", "A"],
+  ]);
+  const h = createHarness([], { apiDisabled: true, localData });
+  await h.bootstrap();
+  assert.deepEqual(h.selectedControls().alternativas, ["A"]);
+  assert.ok(h.formInputs().every((node) => node.disabled));
+  assert.equal(h.button.disabled, true);
+  assert.match(h.result().textContent, /primeira resposta.*A.*apenas neste navegador/i);
+  h.option.value = "B";
+  await h.submit();
+  assert.equal(localData.get("sistema_enem_primeira_enem:2024:regular_nacional:d2:q133"), "A");
+  assert.match(h.result().textContent, /primeira resposta.*A.*apenas neste navegador/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("sem API resposta local corrompida bloqueia formulario em vez de afirmar registro", async () => {
+  const localData = new Map([
+    ["sistema_enem_primeira_enem:2024:regular_nacional:d2:q133", "G"],
+  ]);
+  const h = createHarness([], { apiDisabled: true, localData });
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /Resposta local inv[aá]lida/i);
   assert.equal(h.posts.length, 0);
 });

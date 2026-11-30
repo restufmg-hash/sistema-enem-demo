@@ -6,6 +6,7 @@ Todas as chamadas externas são abortadas; o endpoint de tentativas é simulado.
 """
 import hashlib
 import json
+import sys
 import threading
 import time
 from functools import partial
@@ -542,6 +543,88 @@ def test_viewport(browser, url, viewport):
         context.close()
 
 
+def test_local_first_answer(browser, url, viewport):
+    # Teste independente: evitar reutilizar dezenas de navegacoes do QA geral.
+    # Chromium/Playwright no Windows pode esgotar o buffer de sockets no final
+    # da bateria longa. Executar este cenario isolado em seu proprio processo.
+    posts, errors, external = [], [], []
+    context = browser.new_context(viewport=viewport)
+    page = context.new_page()
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+
+    def local_only(route):
+        if route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+
+    page.route("**/*", local_only)
+    page.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+    page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    try:
+        # O caminho visivel na Demo sem API so grava a PRIMEIRA alternativa
+        # localmente: nao pode afirmar nova resposta quando o estudante troca
+        # de A para B, inclusive apos recarregar com registro preexistente.
+        page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+        page.unroute("**/config.js")
+        page.route("**/config.js", lambda route: route.fulfill(
+            content_type="text/javascript", body='window.SISTEMA_ENEM_API = "";'))
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.evaluate("(key) => localStorage.removeItem(key)", first_key)
+        page.reload(wait_until="networkidle")
+        assert page.locator("#form-resposta").is_visible()
+        page.locator('input[name="alternativa"][value="A"]').check()
+        page.locator('#form-resposta button[type="submit"]').click()
+        page.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+        assert page.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        assert page.locator('#form-resposta button[type="submit"]').is_disabled()
+        assert all(page.locator('input[name="alternativa"]').evaluate_all(
+            '(nodes) => nodes.map(n => n.disabled)'))
+        assert all(page.locator('input[name="confianca"]').evaluate_all(
+            '(nodes) => nodes.map(n => n.disabled)'))
+        assert len(posts) == 0
+        page.reload(wait_until="networkidle")
+        assert page.locator('input[name="alternativa"][value="A"]').is_checked()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        page.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+        # Submissao artificial nao pode criar uma falsa nova "primeira" resposta.
+        page.evaluate("""() => {
+            const a = document.querySelector('input[name="alternativa"][value="A"]');
+            const b = document.querySelector('input[name="alternativa"][value="B"]');
+            a.checked = false;
+            b.checked = true;
+            document.getElementById('form-resposta').dispatchEvent(
+              new Event('submit', { bubbles: true, cancelable: true }));
+        }""")
+        assert page.evaluate("(key) => localStorage.getItem(key)", first_key) == "A"
+        assert page.locator('input[name="alternativa"][value="A"]').is_checked()
+        page.get_by_text("Primeira resposta A guardada apenas neste navegador", exact=False).wait_for()
+        assert len(posts) == 0
+        # Se o storage contem uma letra que nao e A-E, negar toda resposta.
+        page.evaluate("(key) => localStorage.setItem(key, 'G')", first_key)
+        page.reload(wait_until="networkidle")
+        page.get_by_text("Resposta local inválida", exact=False).wait_for()
+        assert page.locator("#form-resposta").is_hidden()
+        assert len(posts) == 0
+        page.evaluate("(key) => localStorage.removeItem(key)", first_key)
+
+        assert not errors, errors
+        assert not external, external
+        print("S1_BROWSER_LOCAL_ONLY_PASS",
+              f"viewport={viewport['width']}x{viewport['height']}",
+              "LOCAL_FIRST_ANSWER_IMMUTABLE_AFTER_RELOAD",
+              "CORRUPTED_STORED_ANSWER_BLOCKED",
+              "EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_timeout_local(browser, url, server):
     # Exercita AbortController no Chromium real sem esperar 20 segundos;
     # o servidor de teste atrasa 700 ms e a janela de QA expira em 450 ms.
@@ -664,8 +747,12 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
-                    test_viewport(browser, url, viewport)
-                test_timeout_local(browser, url, server)
+                    if "--local-only" in sys.argv:
+                        test_local_first_answer(browser, url, viewport)
+                    else:
+                        test_viewport(browser, url, viewport)
+                if "--local-only" not in sys.argv:
+                    test_timeout_local(browser, url, server)
             finally:
                 browser.close()
     finally:
