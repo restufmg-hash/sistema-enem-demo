@@ -24,6 +24,9 @@ function createHarness(responses, options = {}) {
       hidden: false, className: "", textContent: "", innerHTML: "",
       disabled: false, style: {}, children: [],
       async decode() {
+        if (options.imageDecodeHangFor === this.id) {
+          await new Promise(() => {});
+        }
         if (options.imageDecodeFailureFor === this.id) {
           throw new Error("Imagem indisponivel no teste");
         }
@@ -41,6 +44,8 @@ function createHarness(responses, options = {}) {
     if (!elements.has(id)) {
       const node = element();
       node.id = id;
+      // Reproduzir o atributo HTML hidden presente antes do bootstrap.
+      if (["figura", "figura_texto", "form-resposta"].includes(id)) node.hidden = true;
       elements.set(id, node);
     }
     return elements.get(id);
@@ -144,11 +149,13 @@ function createHarness(responses, options = {}) {
           removeItem() { throw new Error("Indisponível"); } }
       : store(localData),
     crypto: { randomUUID: () => "nonce-" + String(++uuid).padStart(4, "0") },
-    ...(options.testAbortDelayMs != null ? {
-      AbortController,
-      setTimeout: (cb, _ms) => setTimeout(cb, options.testAbortDelayMs),
-      clearTimeout,
-    } : {}),
+    ...(options.testAbortDelayMs != null ? { AbortController } : {}),
+    // Expor temporizadores reais ao VM e comprimir apenas o prazo de imagem
+    // nos testes de timeout. Testes de POST mantem timeout falso original.
+    setTimeout: (cb, ms) => setTimeout(cb,
+      ms === 15000 && options.testImageTimeoutDelayMs != null
+        ? options.testImageTimeoutDelayMs : options.testAbortDelayMs ?? ms),
+    clearTimeout,
     Date, Math, Number, String,
   }, { filename: "questao.html" });
 
@@ -1080,5 +1087,29 @@ test("imagem de texto-base 404 bloqueia formulario antes de registrar resposta",
   await h.bootstrap();
   assert.equal(h.formHidden(), true, "texto-base indispensavel indisponivel bloqueia envio");
   assert.match(h.meta(), /N[aã]o foi poss[ií]vel carregar a imagem oficial/i);
+  assert.equal(h.posts.length, 0);
+});
+
+
+test("imagem oficial nunca termina: prazo de carregamento impede envio sem travar pagina", async () => {
+  const h = createHarness([], {
+    imageDecodeHangFor: "enunciado", testImageTimeoutDelayMs: 10,
+  });
+  await new Promise((resolveTick) => setTimeout(resolveTick, 45));
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /O carregamento da imagem oficial demorou demais/i);
+  assert.equal(h.posts.length, 0);
+});
+
+test("texto-base nunca termina: prazo de carregamento impede resposta parcial", async () => {
+  const h = createHarness([], {
+    withTextBase: true,
+    imageDecodeHangFor: "enunciado_texto", testImageTimeoutDelayMs: 10,
+  });
+  await new Promise((resolveTick) => setTimeout(resolveTick, 45));
+  await h.bootstrap();
+  assert.equal(h.formHidden(), true);
+  assert.match(h.meta(), /O carregamento da imagem oficial demorou demais/i);
   assert.equal(h.posts.length, 0);
 });

@@ -402,12 +402,31 @@ async function iniciar() {
   // Uma imagem 404/corrompida pode deixar o aluno sem enunciado enquanto as
   // alternativas carregam corretamente. Nunca habilitar envio antes de o
   // navegador confirmar a decodificacao do enunciado e do texto-base opcional.
+  // Evitar tela eternamente parada em caso de rede lenta/travada ou imagem
+  // sem resposta: todas as imagens requeridas compartilham um unico prazo.
+  // O timeout nao ativa formulario nem presume que a questao foi exibida.
+  let timerImagem = null;
   try {
-    await img.decode();
-    if (item.imagem_texto) await imgTexto.decode();
-  } catch (_) {
-    falha("Não foi possível carregar a imagem oficial da questão ou do texto-base. Tente novamente.");
+    const decodificacoes = [img.decode()];
+    if (item.imagem_texto) decodificacoes.push(imgTexto.decode());
+    const carregamento = Promise.all(decodificacoes);
+    if (typeof setTimeout === "function") {
+      await Promise.race([
+        carregamento,
+        new Promise((_, reject) => {
+          timerImagem = setTimeout(() => reject(new Error("IMAGEM_TIMEOUT")), 15000);
+        }),
+      ]);
+    } else {
+      await carregamento;
+    }
+  } catch (erro) {
+    falha(erro && erro.message === "IMAGEM_TIMEOUT"
+      ? "O carregamento da imagem oficial demorou demais. Confira sua conexão e recarregue a questão."
+      : "Não foi possível carregar a imagem oficial da questão ou do texto-base. Tente novamente.");
     return;
+  } finally {
+    if (timerImagem !== null && typeof clearTimeout === "function") clearTimeout(timerImagem);
   }
 
   const container = document.getElementById("alternativas");

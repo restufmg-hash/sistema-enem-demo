@@ -439,6 +439,41 @@ def test_viewport(browser, url, viewport):
         page.unroute("**/catalogo.json")
         page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
 
+        # Regressao de carregamento que nunca termina: simular um decode()
+        # pendente para sempre em navegador real, sem esperar 15 segundos no QA.
+        # A mesma regra cobre enunciado e texto-base com um unico prazo.
+        page.add_init_script("""(() => {
+            const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = function(...args) {
+                const target = new URLSearchParams(location.search).get('qaHangImage');
+                if (this.id === target) return new Promise(() => {});
+                return decode.apply(this, args);
+            };
+            const originalTimeout = window.setTimeout.bind(window);
+            window.setTimeout = (callback, ms, ...args) =>
+                originalTimeout(callback, ms === 15000 ? 120 : ms, ...args);
+        })();""")
+        page.goto(url + "/questao.html?id=q133&qaHangImage=enunciado",
+                  wait_until="networkidle")
+        page.get_by_text("O carregamento da imagem oficial demorou demais", exact=False).wait_for(timeout=2500)
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/catalogo.json")
+        page.route("**/catalogo.json", lambda route: route.fulfill(json={
+            "items": [{**catalog["items"][0],
+                       "imagem_texto": "assets/texto-ficticio.png"}]}))
+        page.route("**/assets/texto-ficticio.png", lambda route: route.fulfill(
+            status=200, content_type="image/png", body=fixture_png))
+        page.goto(url + "/questao.html?id=q133&qaHangImage=enunciado_texto",
+                  wait_until="networkidle")
+        page.get_by_text("O carregamento da imagem oficial demorou demais", exact=False).wait_for(timeout=2500)
+        assert page.locator("#form-resposta").is_hidden()
+        assert page.locator("#figura_texto").is_hidden()
+        assert len(posts) == 2
+        page.unroute("**/assets/texto-ficticio.png")
+        page.unroute("**/catalogo.json")
+
         assert not errors, errors
         assert not external, external  # No unrecognized / real network calls.
         print(
@@ -459,6 +494,7 @@ def test_viewport(browser, url, viewport):
             "CATALOG_SCHEMA_FAIL_CLOSED_NO_POST",
             "GET_HTTP_503_CATALOG_AND_ALTERNATIVES_BLOCKED_NO_POST",
             "OFFICIAL_IMAGE_AND_TEXT_BASE_DECODE_FAIL_CLOSED_NO_POST",
+            "IMAGE_DECODE_DEADLINE_NO_POST_BOTH_IMAGES",
             "EXTERNAL_REQUESTS=0",
             "JS_ERRORS=0",
         )
