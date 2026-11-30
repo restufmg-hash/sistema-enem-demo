@@ -417,11 +417,26 @@ def test_timeout_local(browser, url, server):
         assert page.locator('button[type="submit"]').is_enabled()
         page.get_by_text("Sua seleção foi restaurada e bloqueada", exact=False).wait_for()
         assert len(server.hanging_posts) == before + 1
+        # Validar falha de armazenamento apos uma nova tentativa incerta nesta
+        # mesma pagina: nunca criar um nonce diferente nem efetuar outro POST.
+        page.locator('button[type="submit"]').click()
+        page.get_by_text("Não foi possível confirmar a gravação", exact=False).wait_for(
+            timeout=3000)
+        assert len(server.hanging_posts) == before + 2
+        page.evaluate("""(key) => {
+            sessionStorage.removeItem(key);
+            sessionStorage.removeItem(key + '_payload');
+        }""", nonce_key)
+        page.locator('button[type="submit"]').click()
+        page.get_by_text("O armazenamento local da tentativa foi alterado ou apagado", exact=False).wait_for()
+        assert len(server.hanging_posts) == before + 2
+        assert page.locator('button[type="submit"]').is_enabled()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
         assert not external, external
         assert not errors, errors
         print("S1_BROWSER_TIMEOUT_PASS CHROMIUM_ABORT_CONTROLLER "
               "NONCE_AND_PAYLOAD_RETAINED SELECTION_LOCKED_DURING_RETRY "
-              "RELOAD_RESTORED_SELECTION_LOCKED EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+              "RELOAD_RESTORED_SELECTION_LOCKED LOST_STORAGE_BLOCKED EXTRA_POSTS=0 EXTERNAL_REQUESTS=0 JS_ERRORS=0")
     finally:
         context.close()
 

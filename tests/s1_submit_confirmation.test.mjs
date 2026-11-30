@@ -890,3 +890,39 @@ test("recarregamento com envio pendente bloqueia campos antes do replay", async 
   assert.deepEqual(after.posts[0], original);
   assert.equal(after.result().className, "ok");
 });
+
+
+test("nonce e assinatura apagados apos POST sem recibo nunca geram novo envio", async () => {
+  const h = createHarness([
+    { ok: false, status: 503 },
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+  ]);
+  await h.submit();
+  assert.equal(h.posts.length, 1);
+  const original = h.posts[0].client_attempt_id;
+  h.sessionData.delete(h.key);
+  h.sessionData.delete(h.key + "_payload");
+  await h.submit();
+  assert.equal(h.posts.length, 1,
+    "o mesmo formulário não pode gerar novo nonce quando o storage foi apagado");
+  assert.equal(h.result().className, "erro");
+  assert.match(h.result().textContent, /armazenamento.*alterado|bloqueado/i);
+  assert.equal(h.posts[0].client_attempt_id, original);
+});
+
+test("nonce modificado apos POST incerto impede replay com nova identidade", async () => {
+  const h = createHarness([
+    { invalidJson: true },
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+  ]);
+  await h.submit();
+  assert.equal(h.posts.length, 1);
+  const original = h.posts[0].client_attempt_id;
+  h.sessionData.set(h.key, "outro-nonce-0000");
+  await h.submit();
+  assert.equal(h.posts.length, 1,
+    "o mesmo formulário não deve substituir o nonce de tentativa incerta");
+  assert.equal(h.result().className, "erro");
+  assert.match(h.result().textContent, /armazenamento.*alterado|bloqueado/i);
+  assert.equal(h.posts[0].client_attempt_id, original);
+});

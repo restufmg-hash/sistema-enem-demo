@@ -454,6 +454,9 @@ async function iniciar() {
   // Evita um segundo POST acidental na mesma tela depois do recibo positivo.
   // Limpeza local pode falhar: preservar estado para replay apos recarga.
   let envioConfirmadoNaPagina = false;
+  // Mesmo que sessionStorage seja apagado ou adulterado apos um POST incerto,
+  // nao gerar um novo client_attempt_id na mesma pagina.
+  let tentativaReservadaNaPagina = null;
   // Congelar a selecao durante POST; o recibo se refere a este payload,
   // nao a alternativas que possam ser alteradas enquanto o servidor responde.
   const camposDaResposta = [
@@ -499,6 +502,19 @@ async function iniciar() {
       return;
     }
     resultado.textContent = "Enviando ao servidor…";
+    if (tentativaReservadaNaPagina !== null) {
+      const anterior = tentativaReservadaNaPagina;
+      let armazenamentoIntegro = false;
+      try {
+        armazenamentoIntegro = sessionStorage.getItem(anterior.chave) === anterior.id &&
+          sessionStorage.getItem(anterior.chave + "_payload") === anterior.assinatura;
+      } catch (_) { /* armazenamento indisponivel: negar reenvio */ }
+      if (!armazenamentoIntegro) {
+        resultado.className = "erro";
+        resultado.textContent = "O armazenamento local da tentativa foi alterado ou apagado. Para evitar duplicar uma resposta possivelmente registrada, o reenvio foi bloqueado nesta aba. Preserve a aba e solicite recuperação assistida.";
+        return;
+      }
+    }
     const tentativa = idTentativa(item.question_id);
     if (tentativa.pendenteSemId) {
       resultado.className = "erro";
@@ -529,6 +545,17 @@ async function iniciar() {
         ? "Existe um envio pendente para outra alternativa ou confiança. Restaure a seleção anterior para tentar novamente sem duplicação."
         : "Não foi possível guardar o identificador de tentativa nesta sessão. O envio foi bloqueado para evitar duplicação.";
       return;
+    }
+    if (tentativaReservadaNaPagina === null) {
+      tentativaReservadaNaPagina = {
+        chave: tentativa.chave,
+        id: tentativa.id,
+        assinatura: JSON.stringify({
+          selected_option: payload.selected_option,
+          confidence: payload.confidence,
+          anon_session_id: payload.anon_session_id,
+        }),
+      };
     }
     const endpoint = SILENCIADO.api.replace(/\/$/, "");
     envioPendente = true;
