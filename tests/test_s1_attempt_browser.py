@@ -157,6 +157,8 @@ def test_viewport(browser, url, viewport):
         # Browser real: recibo confirmado desativa o botao e evita outro POST
         # acidental na mesma tela. A recarga e a acao explicita para nova tentativa.
         assert page.locator('button[type="submit"]').is_disabled()
+        assert page.locator('input[name="alternativa"]').first.is_disabled()
+        assert page.locator('input[name="confianca"]').first.is_disabled()
         page.get_by_text("Para iniciar outra tentativa, recarregue a questão.", exact=False).wait_for()
         page.locator("#form-resposta").dispatch_event("submit")
         page.get_by_text("Esta tentativa já foi registrada no servidor.", exact=False).wait_for()
@@ -350,7 +352,7 @@ def test_viewport(browser, url, viewport):
 
 def test_timeout_local(browser, url, server):
     # Exercita AbortController no Chromium real sem esperar 20 segundos;
-    # o servidor de teste atrasa 700 ms e a janela de QA expira em 50 ms.
+    # o servidor de teste atrasa 700 ms e a janela de QA expira em 450 ms.
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
     errors, external = [], []
@@ -373,7 +375,7 @@ def test_timeout_local(browser, url, server):
     page.add_init_script("""(() => {
         const original = window.setTimeout.bind(window);
         window.setTimeout = (callback, ms, ...args) =>
-            original(callback, ms === 20000 ? 50 : ms, ...args);
+            original(callback, ms === 20000 ? 450 : ms, ...args);
     })();""")
     before = len(server.hanging_posts)
     try:
@@ -381,10 +383,16 @@ def test_timeout_local(browser, url, server):
         page.locator('input[name="alternativa"][value="A"]').check()
         page.locator('input[name="confianca"][value="3"]').check()
         page.locator('button[type="submit"]').click()
+        # Enquanto o servidor nao responde, as alternativas e a confianca nao podem
+        # mudar visualmente para uma resposta diferente daquela enviada.
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_disabled()
         page.get_by_text("Não foi possível confirmar a gravação", exact=False).wait_for(
             timeout=3000)
         assert len(server.hanging_posts) == before + 1, "POST local não iniciado"
         assert page.locator('button[type="submit"]').is_enabled()
+        assert page.locator('input[name="alternativa"][value="B"]').is_enabled()
+        assert page.locator('input[name="confianca"][value="4"]').is_enabled()
         stored = page.evaluate("""(key) => [
             sessionStorage.getItem(key),
             sessionStorage.getItem(key + '_payload'),

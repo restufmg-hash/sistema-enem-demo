@@ -452,6 +452,12 @@ async function iniciar() {
   // Evita um segundo POST acidental na mesma tela depois do recibo positivo.
   // Limpeza local pode falhar: preservar estado para replay apos recarga.
   let envioConfirmadoNaPagina = false;
+  // Congelar a selecao durante POST; o recibo se refere a este payload,
+  // nao a alternativas que possam ser alteradas enquanto o servidor responde.
+  const camposDaResposta = [
+    ...Array.from(container.children, (label) => label.querySelector('input[name="alternativa"]')),
+    ...Array.from(confiancaContainer.children, (label) => label.querySelector('input[name="confianca"]')),
+  ].filter(Boolean);
   document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
     if (envioPendente) return;
@@ -521,6 +527,7 @@ async function iniciar() {
     envioPendente = true;
     const botao = document.querySelector('#form-resposta button[type="submit"]');
     if (botao) botao.disabled = true;
+    for (const campo of camposDaResposta) campo.disabled = true;
     // Requisicoes sem resposta nao podem bloquear o formulario indefinidamente.
     // Em qualquer timeout, o nonce/payload permanecem intactos: o backend pode
     // ter persistido antes da perda de resposta; o replay deve ser idempotente.
@@ -586,6 +593,7 @@ async function iniciar() {
       }
       envioPendente = false;
       if (botao) botao.disabled = envioConfirmadoNaPagina;
+      for (const campo of camposDaResposta) campo.disabled = envioConfirmadoNaPagina;
     }
   });
 }

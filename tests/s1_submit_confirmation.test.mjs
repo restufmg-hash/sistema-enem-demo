@@ -153,6 +153,10 @@ function createHarness(responses, options = {}) {
   }
   return {
     key, posts, localData, sessionData, button, option, confidence, submit, ready, bootstrap,
+    formInputs: () => [
+      ...getElement("alternativas").children.map((label) => label.children[0]),
+      ...getElement("confianca").children.map((label) => label.children[0]),
+    ],
     meta: () => getElement("meta").textContent,
     formHidden: () => getElement("form-resposta").hidden,
     selectedControls: () => ({
@@ -820,4 +824,47 @@ test("recibo confirmado bloqueia novo POST mesmo quando a limpeza local falha", 
     assert.equal(h.posts.length, 1, "nao deve fazer replay desnecessario após recibo confirmado");
     assert.match(h.result().textContent, /registrad|confirmad/i);
   }
+});
+
+
+test("campos de resposta ficam imutaveis enquanto POST pendente e ate confirmar", async () => {
+  let respond;
+  const h = createHarness([() => new Promise((resolve) => { respond = resolve; })]);
+  await h.ready();
+  const fields = h.formInputs();
+  assert.equal(fields.length, 10);
+  assert.ok(fields.every((field) => field.disabled === false));
+  const first = h.submit();
+  await new Promise((next) => setImmediate(next));
+  assert.equal(h.posts.length, 1);
+  assert.ok(fields.every((field) => field.disabled === true),
+    "alternativas e confianca devem estar bloqueadas enquanto o envio aguarda resposta");
+  respond({ ok: true, status: 200, json: async () => ({
+    persisted: true, correct: true,
+    question_id: h.posts[0].question_id,
+    client_attempt_id: h.posts[0].client_attempt_id,
+    attempt_receipt: "123e4567-e89b-12d3-a456-426614174000",
+  }) });
+  await first;
+  assert.ok(fields.every((field) => field.disabled === true),
+    "formulario deve permanecer bloqueado apos recibo positivo");
+  assert.equal(h.button.disabled, true);
+  assert.equal(h.posts.length, 1);
+});
+
+test("campos de resposta voltam a ficar editaveis apos HTTP falho para replay", async () => {
+  const h = createHarness([
+    { ok: false, status: 503 },
+    { body: { persisted: true, correct: false, official_status: "valid" } },
+  ]);
+  await h.submit();
+  const fields = h.formInputs();
+  assert.equal(h.result().className, "erro");
+  assert.ok(fields.every((field) => field.disabled === false),
+    "falha antes do recibo deve devolver possibilidade de correção e reenvio");
+  assert.equal(h.button.disabled, false);
+  const previous = h.posts[0].client_attempt_id;
+  await h.submit();
+  assert.equal(h.posts[1].client_attempt_id, previous);
+  assert.ok(fields.every((field) => field.disabled === true));
 });
