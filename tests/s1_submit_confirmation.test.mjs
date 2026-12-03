@@ -333,6 +333,57 @@ test("POST sem resposta expira, libera o botão e preserva nonce no replay", asy
   assert.equal(h.sessionData.has(h.key), false);
 });
 
+test("sem AbortController, POST sem resposta expira e repete nonce sem duplicacao", async () => {
+  const h = createHarness([
+    () => new Promise(() => {}),
+    { body: { persisted: true, correct: false, official_status: "valid" } },
+  ], { noAbortController: true, testAbortDelayMs: 10 });
+  await Promise.race([h.submit(), new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("NO_ABORT_TIMEOUT_NOT_HANDLED")), 180))]);
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.button.disabled, false);
+  assert.equal(h.result().className, "erro");
+  assert.equal(h.sessionData.has(h.key), true);
+  assert.equal(h.sessionData.has(h.key + "_payload"), true);
+  const first = h.posts[0];
+  await h.submit();
+  assert.equal(h.posts.length, 2);
+  assert.deepEqual(h.posts[1], first);
+  assert.equal(h.result().className, "ok");
+});
+
+test("sem AbortController, JSON do recibo travado tambem expira e permite replay", async () => {
+  const h = createHarness([
+    () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }),
+    { body: { persisted: true, correct: true, official_status: "valid" } },
+  ], { noAbortController: true, testAbortDelayMs: 10 });
+  await Promise.race([h.submit(), new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("NO_ABORT_JSON_TIMEOUT_NOT_HANDLED")), 180))]);
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.result().className, "erro");
+  assert.equal(h.sessionData.has(h.key), true);
+  await h.submit();
+  assert.equal(h.posts.length, 2);
+  assert.deepEqual(h.posts[1], h.posts[0]);
+  assert.equal(h.result().className, "ok");
+});
+
+test("AbortController presente nao deixa JSON travado bloquear replay", async () => {
+  const h = createHarness([
+    () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }),
+    { body: { persisted: true, correct: false, official_status: "valid" } },
+  ], { testAbortDelayMs: 10 });
+  await Promise.race([h.submit(), new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("JSON_STALLED_WITH_ABORT")), 180))]);
+  assert.equal(h.posts.length, 1);
+  assert.equal(h.result().className, "erro");
+  assert.equal(h.button.disabled, false);
+  assert.equal(h.sessionData.has(h.key), true);
+  await h.submit();
+  assert.deepEqual(h.posts[0], h.posts[1]);
+  assert.equal(h.result().className, "ok");
+});
+
 test("HTTP nao-200 nao consome o nonce de idempotencia", async () => {
   const h = createHarness([{ ok: false, status: 503 }]);
   await h.submit();
