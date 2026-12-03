@@ -244,14 +244,22 @@ async function iniciar() {
     mostrar(document.getElementById("figura_texto"), true);
   }
 
+  // Sem imagem de recorte, exibir somente o enunciado estruturado:
+  // não criar botão sem destino nem informar hash de um ativo inexistente.
+  const imagemOriginalDisponivel = typeof item.imagem === "string" && item.imagem.trim() !== "";
   const img = document.getElementById("enunciado");
-  img.src = item.imagem;
   img.alt = item.alt || ("Questão " + item.numero_oficial + " do ENEM " + item.ano + ".");
-  mostrar(document.getElementById("figura"), true);
+  if (imagemOriginalDisponivel) {
+    img.src = item.imagem;
+  } else {
+    img.removeAttribute("src");
+  }
+  mostrar(document.getElementById("figura"), imagemOriginalDisponivel);
 
   document.getElementById("fonte").textContent =
     "Fonte oficial: " + item.fonte + ", página " + item.pagina +
-    ". SHA-256 do ativo de imagem: " + (item.sha256_imagem || "não informado") + ".";
+    (imagemOriginalDisponivel && item.sha256_imagem
+      ? ". SHA-256 do ativo de imagem: " + item.sha256_imagem : "") + ".";
 
   let dados;
   try {
@@ -308,12 +316,14 @@ async function iniciar() {
     mostrar(document.getElementById("figura"), false);
     mostrar(document.getElementById("figura_texto"), false);
     const original = document.getElementById("alternar-original");
-    mostrar(original, true);
-    original.addEventListener("click", () => {
-      const showing = !document.getElementById("figura").hidden;
-      mostrar(document.getElementById("figura"), !showing);
-      original.textContent = showing ? "Consultar recorte original" : "Ocultar recorte original";
-    });
+    mostrar(original, imagemOriginalDisponivel);
+    if (imagemOriginalDisponivel) {
+      original.addEventListener("click", () => {
+        const showing = !document.getElementById("figura").hidden;
+        mostrar(document.getElementById("figura"), !showing);
+        original.textContent = showing ? "Consultar recorte original" : "Ocultar recorte original";
+      });
+    }
   }
 
   const container = document.getElementById("alternativas");
