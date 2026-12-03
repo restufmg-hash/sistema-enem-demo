@@ -49,6 +49,7 @@
   .page-masthead strong { color: #05508a; font-size: 37px; letter-spacing: -.075em; }
   .page-masthead small { font-size: 14px; color: #767676; }
   .page-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: 20px; }
+  .page-columns.page-full-width { grid-template-columns: minmax(0,1fr); column-gap: 0; }
   .page-column { min-width: 0; }
   .page-section-heading { margin: 0 0 14px; line-height: 1.13; }
   .page-section-heading strong { display: block; font-size: 16px; font-weight: 750; }
@@ -400,6 +401,13 @@ async function iniciarModoPagina(params, catalogo) {
   sheet.appendChild(mast);
   const columns = document.createElement("div");
   columns.className = "page-columns";
+  // A página oficial p007 e outras de largura inteira não devem herdar
+  // as duas colunas usadas nas páginas convencionais.
+  if (page.layout.mode === "single_column" &&
+      page.layout.columns.length === 1 &&
+      page.layout.columns[0].name === "full") {
+    columns.classList.add("page-full-width");
+  }
   const pendingRecovery = [];
 
   function paragraph(target, text) {
