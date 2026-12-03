@@ -1124,6 +1124,93 @@ def test_timeout_local(browser, url, server):
         context.close()
 
 
+def test_timeout_without_abortcontroller(browser, url, mode):
+    """Chrome real: sem AbortController ou JSON preso, replay conserva nonce."""
+    assert mode in ("stuck_fetch", "stuck_json")
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    errors, external = [], []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    def local_only(route):
+        if route.request.method == "GET" and route.request.url.startswith(url + "/"):
+            route.continue_()
+        else:
+            external.append((route.request.method, route.request.url))
+            route.abort()
+
+    page.route("**/*", local_only)
+    page.route("**/config.js", lambda route: route.fulfill(
+        content_type="text/javascript",
+        body='window.SISTEMA_ENEM_API = "https://example.invalid/exec";',
+    ))
+    page.route("**/catalogo.json", lambda route: route.fulfill(json=catalog))
+    page.route("**/data/q133.json", lambda route: route.fulfill(json=alternativas))
+    page.route("**/assets/imagem-ficticia.png", lambda route: route.fulfill(
+        status=200, content_type="image/png", body=fixture_png))
+    script = """(() => {
+      const realFetch = window.fetch.bind(window);
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = (cb, ms, ...args) =>
+          timeout(cb, ms === 20000 ? 250 : ms, ...args);
+      window.AbortController = undefined;
+      window.__qaPosts = [];
+      const mode = "QA_MODE";
+      window.fetch = (url, init) => {
+        if (!init || init.method !== "POST") return realFetch(url, init);
+        const payload = JSON.parse(init.body);
+        window.__qaPosts.push(payload);
+        if (window.__qaPosts.length === 1) {
+          if (mode === "stuck_fetch") return new Promise(() => {});
+          return Promise.resolve({
+            ok: true, status: 200, json: () => new Promise(() => {}),
+          });
+        }
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: async () => ({
+            persisted: true, question_id: payload.question_id,
+            client_attempt_id: payload.client_attempt_id,
+            attempt_receipt: "123e4567-e89b-12d3-a456-426614174000",
+            official_status: "valid", correct: false,
+          }),
+        });
+      };
+    })();""".replace("QA_MODE", mode)
+    page.add_init_script(script)
+    try:
+        page.goto(url + "/questao.html?id=q133", wait_until="networkidle")
+        page.locator('input[name="alternativa"][value="A"]').check()
+        page.locator('input[name="confianca"][value="3"]').check()
+        page.locator('button[type="submit"]').click()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        page.get_by_text("Não foi possível confirmar a gravação", exact=False).wait_for(
+            timeout=4500)
+        assert page.locator('button[type="submit"]').is_enabled()
+        assert page.locator('input[name="alternativa"][value="B"]').is_disabled()
+        stored = page.evaluate("""(key) => [
+            sessionStorage.getItem(key),
+            sessionStorage.getItem(key + '_payload')
+        ]""", nonce_key)
+        assert stored[0] and stored[1], stored
+        page.locator('button[type="submit"]').click()
+        page.get_by_text("Resposta registrada no servidor", exact=False).wait_for(
+            timeout=4500)
+        posts = page.evaluate("window.__qaPosts")
+        assert len(posts) == 2 and posts[0] == posts[1], posts
+        assert posts[0]["client_attempt_id"] == stored[0]
+        assert page.locator('button[type="submit"]').is_disabled()
+        assert page.evaluate("(key) => sessionStorage.getItem(key)", nonce_key) is None
+        assert not external, external
+        assert not errors, errors
+        print("S1_BROWSER_NO_ABORT_PASS MODE=" + mode +
+              " 390x844 JSON_OR_FETCH_TIMEOUT_RECOVERED "
+              "NONCE_STABLE_REPLAY_IDEMPOTENT POST_MOCKED_ONLY "
+              "EXTERNAL_REQUESTS=0 JS_ERRORS=0")
+    finally:
+        context.close()
+
+
 def test_optional_official_answer(browser, url, viewport):
     # Testar UX da mensagem com um backend ficticio: jamais chama Apps Script.
     for official_answer, expected_correct in [("B", False), ("A", True)]:
@@ -1198,6 +1285,8 @@ def main():
                     {"width": 390, "height": 844},
                     {"width": 1280, "height": 800},
                 ]:
+                    if "--no-abort-timeout-only" in sys.argv:
+                        continue
                     if "--optional-answer-only" in sys.argv:
                         test_optional_official_answer(browser, url, viewport)
                     elif "--storage-abort-only" in sys.argv:
@@ -1215,11 +1304,17 @@ def main():
                     else:
                         test_viewport(browser, url, viewport)
                         test_optional_official_answer(browser, url, viewport)
+                if "--no-abort-timeout-only" in sys.argv:
+                    for mode in ("stuck_fetch", "stuck_json"):
+                        test_timeout_without_abortcontroller(browser, url, mode)
                 if not any(flag in sys.argv for flag in (
                         "--local-only", "--bfcache-only", "--multitab-only",
                         "--web-locks-only", "--lock-timeout-only",
-                        "--storage-abort-only", "--optional-answer-only")):
+                        "--storage-abort-only", "--optional-answer-only",
+                        "--no-abort-timeout-only")):
                     test_timeout_local(browser, url, server)
+                    for mode in ("stuck_fetch", "stuck_json"):
+                        test_timeout_without_abortcontroller(browser, url, mode)
             finally:
                 browser.close()
     finally:
