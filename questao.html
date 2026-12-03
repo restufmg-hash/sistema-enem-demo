@@ -66,6 +66,9 @@
   .page-q-option span { overflow-wrap: anywhere; }
   .page-q-option.visual { min-height: 113px; align-items: center; }
   .page-q-option.visual img { max-width: 325px; width: 100%; max-height: 110px; object-fit: contain; }
+  .page-option-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px 7px; align-items: start; }
+  .page-option-grid .page-q-option.visual { min-height: 0; margin: 0; align-items: flex-start; }
+  .page-option-grid .page-q-option.visual img { width: auto; max-width: 100%; max-height: none; height: auto; object-fit: contain; }
   .page-question-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 3px; padding-top: 2px; border-top: 1px dotted #b0b9c2; font-size: 11px; }
   .page-question-controls select { font-size: 13px; margin-left: 3px; }
   .page-question-controls a { color: #0d4f7d; }
@@ -504,6 +507,26 @@ async function iniciarModoPagina(params, catalogo) {
       }
       const controls = [];
       const saved = lerRascunho(qid);
+      // Restaurar a geometria A/B/C + D/E de alternativas gráficas sem assumir
+      // uma disposição fixa: usar as coordenadas dos alvos de resposta do PDF.
+      const responsePoints = (page.response_targets || []).filter(t =>
+        t.question_id === qid && t.kind === "answer_circle" && Array.isArray(t.bbox));
+      const columnsX = [...new Set(responsePoints.map(t => Math.round(t.bbox[0])))].sort((a,b) => a-b);
+      const graphicOnly = obj.data.options.length === 5 &&
+        obj.data.options.every(opt => opt.image_only === true && (opt.asset || opt.asset_url));
+      const visualPositions = new Map();
+      if (graphicOnly && columnsX.length === 2 && responsePoints.length === 5) {
+        columnsX.forEach((x, col) => {
+          responsePoints.filter(t => Math.round(t.bbox[0]) === x)
+            .sort((a,b) => a.bbox[1] - b.bbox[1])
+            .forEach((t, row) => visualPositions.set(t.label, {col:col+1,row:row+1}));
+        });
+      }
+      const visualGrid = visualPositions.size === 5 ? document.createElement("div") : null;
+      if (visualGrid) {
+        visualGrid.className = "page-option-grid";
+        section.appendChild(visualGrid);
+      }
       for (const option of obj.data.options) {
         const label = document.createElement("label");
         label.className = "page-q-option" + (option.image_only ? " visual" : "");
@@ -519,12 +542,30 @@ async function iniciarModoPagina(params, catalogo) {
         label.append(input, cap);
         if (option.asset || option.asset_url) {
           const img = document.createElement("img");
-          img.src = option.asset || option.asset_url;
+          const assetUrl = option.asset || option.asset_url;
+          img.src = assetUrl;
           img.alt = option.alt || "Figura da alternativa " + option.label;
           img.loading = "eager";
+          if (visualGrid) {
+            const sourceMedia = Object.values(page.media || {}).find(m => m.url === assetUrl);
+            const bbox = sourceMedia && sourceMedia.source_bbox;
+            const widthPt = columnRef.x1 - columnRef.x0;
+            if (Array.isArray(bbox) && bbox.length === 4 &&
+                bbox.every(Number.isFinite) && Number.isFinite(widthPt) && widthPt > 0) {
+              const rel = 2 * (bbox[2] - bbox[0]) / widthPt;
+              if (rel > 0 && rel <= 2) img.style.width = (Math.round(Math.min(1, rel) * 1000) / 10) + "%";
+            }
+          }
           label.appendChild(img);
         }
-        section.appendChild(label);
+        if (visualGrid) {
+          const position = visualPositions.get(option.label);
+          label.style.gridColumn = String(position.col);
+          label.style.gridRow = String(position.row);
+          visualGrid.appendChild(label);
+        } else {
+          section.appendChild(label);
+        }
         controls.push(input);
       }
       const meta = document.createElement("div");
