@@ -112,7 +112,11 @@ function linha(item) {
   const a = document.createElement("a");
   a.className = "item";
   a.href = "questao.html?id=" + encodeURIComponent(item.id);
-  a.textContent = "Questão " + String(item.numero_oficial).padStart(3, "0") + " — " + item.area;
+  const idioma = item.occurrence && item.occurrence.idioma;
+  const rotuloIdioma = idioma === "en" ? " (Inglês)" :
+    idioma === "es" ? " (Espanhol)" : "";
+  a.textContent = "Questão " + String(item.numero_oficial).padStart(3, "0") +
+    rotuloIdioma + " — " + item.area;
   if (item.anulada) {
     const badge = document.createElement("span");
     badge.className = "badge";
