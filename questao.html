@@ -50,6 +50,10 @@
   .page-masthead small { font-size: 14px; color: #767676; }
   .page-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: 20px; }
   .page-column { min-width: 0; }
+  .page-section-heading { margin: 0 0 14px; line-height: 1.13; }
+  .page-section-heading strong { display: block; font-size: 16px; font-weight: 750; }
+  .page-section-heading small { display: block; margin-top: 2px; font-size: 13px; }
+  .page-question p.page-formula { text-align: center; font-size: 16.5px; line-height: 1.2; }
   .page-column + .page-column { border-left: 1px dotted #636b75; padding-left: 12px; }
   .page-question { margin: 0 0 22px; min-width: 0; }
   .page-question h2 { font-size: 21px; font-weight: 750; line-height: 1.1; margin: 0 0 13px; padding: 0 0 3px; border-bottom: 2px solid #fbf4b6; }
@@ -402,8 +406,9 @@ async function iniciarModoPagina(params, catalogo) {
     const el = document.createElement("p");
     el.textContent = cleaned;
     target.appendChild(el);
+    return el;
   }
-  function imageBlock(target, asset, alt) {
+  function imageBlock(target, asset, alt, sourceBbox, columnWidthPt) {
     const src = typeof asset === "string" ? asset : "";
     if (!src) throw new Error("Mídia da página ausente");
     const fig = document.createElement("figure");
@@ -411,12 +416,34 @@ async function iniciarModoPagina(params, catalogo) {
     img.src = src;
     img.alt = alt || "Imagem do caderno oficial";
     img.loading = "eager";
+    // Escala relativa à largura original da coluna do PDF (sem ampliar/cortar a mídia).
+    if (Array.isArray(sourceBbox) && sourceBbox.length === 4 &&
+        sourceBbox.every(Number.isFinite) && Number.isFinite(columnWidthPt) && columnWidthPt > 0) {
+      const ratio = (sourceBbox[2] - sourceBbox[0]) / columnWidthPt;
+      if (ratio > 0 && ratio <= 1.1) img.style.width = (Math.round(Math.min(1, ratio) * 1000) / 10) + "%";
+    }
     fig.appendChild(img);
     target.appendChild(fig);
   }
   for (const columnRef of page.layout.columns) {
     const col = document.createElement("div");
     col.className = "page-column";
+    // Apenas páginas com section_heading no layout oficial exibem a abertura da área.
+    const opening = page.layout.section_heading;
+    if (opening && opening.column === columnRef.name &&
+        typeof opening.title === "string" && opening.title.trim()) {
+      const heading = document.createElement("div");
+      heading.className = "page-section-heading";
+      const title = document.createElement("strong");
+      title.textContent = opening.title;
+      heading.appendChild(title);
+      if (typeof opening.subtitle === "string" && opening.subtitle.trim()) {
+        const subtitle = document.createElement("small");
+        subtitle.textContent = opening.subtitle;
+        heading.appendChild(subtitle);
+      }
+      col.appendChild(heading);
+    }
     for (const n of columnRef.order) {
       const obj = questions.find(x => x.ref.number === n &&
         (x.ref.column === columnRef.name || x.ref.continuation_column === columnRef.name));
@@ -452,7 +479,7 @@ async function iniciarModoPagina(params, catalogo) {
           const media = page.media[splice.media_id];
           if (!media) throw new Error("Imagem fonte sem proveniência");
           paragraph(section, raw.slice(0, splice.start_char));
-          imageBlock(section, media.url, media.source_role);
+          imageBlock(section, media.url, media.source_role, media.source_bbox, columnRef.x1 - columnRef.x0);
           paragraph(section, raw.slice(splice.end_char));
         } else if (block.type === "image" && obj.data.structured !== true &&
                    typeof block.text === "string" && block.text.trim()) {
@@ -460,9 +487,13 @@ async function iniciarModoPagina(params, catalogo) {
           // sem repetir toda a questão como imagem. O modo questão conserva o crop original.
           paragraph(section, block.text);
         } else if (block.type === "image" && (block.asset || block.asset_url)) {
-          imageBlock(section, block.asset || block.asset_url, block.alt || block.text);
+          const assetUrl = block.asset || block.asset_url;
+          const sourceMedia = Object.values(page.media || {}).find(m => m.url === assetUrl);
+          imageBlock(section, assetUrl, block.alt || block.text,
+                     sourceMedia && sourceMedia.source_bbox, columnRef.x1 - columnRef.x0);
         } else if (typeof block.text === "string") {
-          paragraph(section, block.text);
+          const item = paragraph(section, block.text);
+          if (item && block.role === "formula") item.classList.add("page-formula");
         }
       }
       // A parte inicial de uma questão que atravessa colunas contém apenas
