@@ -69,6 +69,17 @@ function imagemDeLeitura(caminho, descricao) {
   return figura;
 }
 
+function validarCatalogoPublico(catalogo) {
+  const campos = ["id", "question_id", "data", "prova"];
+  if (!catalogo || typeof catalogo !== "object" || Array.isArray(catalogo) ||
+      !Array.isArray(catalogo.items) || catalogo.items.some((item) =>
+        !item || typeof item !== "object" || Array.isArray(item) ||
+        campos.some((campo) => typeof item[campo] !== "string" || !item[campo].trim()))) {
+    throw new Error("Catálogo público incompatível");
+  }
+  return catalogo;
+}
+
 function validarQuestaoPublica(dados, idEsperado) {
   if (!dados || typeof dados !== "object" || Array.isArray(dados) ||
       typeof idEsperado !== "string" || !idEsperado || dados.question_id !== idEsperado ||

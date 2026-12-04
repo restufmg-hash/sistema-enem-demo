@@ -367,6 +367,38 @@ def test_catalog_metadata_is_text(new_context, base):
                 print(f"PASS metadata as text:{field},annulled={bool(item.get('anulada'))};no script or local answer")
 
 
+def test_catalog_payload_contract(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    item = catalog["items"][0]
+    invalid = {
+        "null_catalog": None,
+        "missing_items": {},
+        "items_object": {"items": {}},
+        "null_item": {"items": [None]},
+        "missing_question_id": {"items": [{key: value for key, value in item.items() if key != "question_id"}]},
+        "missing_data_source": {"items": [{key: value for key, value in item.items() if key != "data"}]},
+        "mixed_valid_and_invalid": {"items": [item, None]},
+    }
+    for name, payload in invalid.items():
+        for target in ("index", "individual", "reading"):
+            with new_context(viewport={"width": 390, "height": 844}) as context:
+                context.route("**/catalogo.json", lambda route: route.fulfill(
+                    status=200, content_type="application/json", body=json.dumps(payload)
+                ))
+                page = context.new_page()
+                url = base if target == "index" else base + (PAGE_14 if target == "reading" else INDIVIDUAL)
+                assert page.goto(url).status == 200
+                if target == "index":
+                    expect(page.locator("#erro")).to_contain_text("Não foi possível carregar o catálogo público")
+                    expect(page.locator("#catalogo a")).to_have_count(0)
+                else:
+                    expect(page.locator("#meta")).to_have_text("Não foi possível carregar o catálogo público.")
+                    expect(page.locator("#form-resposta")).not_to_be_visible()
+                    expect(page.locator("#page-shell")).not_to_be_visible()
+                assert page.evaluate("Object.keys(localStorage).length") == 0
+                print(f"PASS catalogue contract:{name},{target};clear error,no partial catalogue or answer")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -401,6 +433,7 @@ def main():
             test_http_error_responses(checked_context, base)
             test_question_payload_contract(checked_context, base)
             test_catalog_metadata_is_text(checked_context, base)
+            test_catalog_payload_contract(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)

@@ -102,7 +102,7 @@
   <p id="fonte">Fonte oficial: INEP.</p>
   <p>Para registrar tentativas e receber correção, <a href="https://enem-qa.tail5e19a3.ts.net/">acesse o Sistema ENEM</a>.</p>
 </footer>
-<script src="leitura.js?v=20261204-model-contract"></script>
+<script src="leitura.js?v=20261204-catalog-contract"></script>
 <script>
 function mostrar(el, visivel) { el.hidden = !visivel; }
 
@@ -187,12 +187,12 @@ async function iniciar() {
   try {
     const respostaCatalogo = await fetch("catalogo.json", { cache: "no-store" });
     if (!respostaCatalogo.ok) throw new Error("Catálogo indisponível");
-    catalogo = await respostaCatalogo.json();
+    catalogo = validarCatalogoPublico(await respostaCatalogo.json());
   } catch (_) {
     falha("Não foi possível carregar o catálogo público.");
     return;
   }
-  const items = catalogo.items || [];
+  const items = catalogo.items;
 
   const porId = acharItemPorId(items, id);
   let item = porId.item;
