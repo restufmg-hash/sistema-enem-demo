@@ -272,6 +272,40 @@ def test_storage_failure(new_context, base):
             print(f"PASS armazenamento {label}: individual e leitura informam falha, sem falsa confirmação")
 
 
+def test_http_error_responses(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    item = next(row for row in catalog["items"] if row["question_id"] == QUESTION_ID)
+    for status in (404, 503):
+        for target in ("index", "question_catalog", "question_data", "reading_data"):
+            with new_context(viewport={"width": 390, "height": 844}) as context:
+                resource = "catalogo.json" if target in ("index", "question_catalog") else item["data"]
+                # A parseable error body must never be mistaken for a successful fetch.
+                payload = (ROOT / resource).read_text(encoding="utf-8")
+                context.route("**/" + resource, lambda route: route.fulfill(
+                    status=status, content_type="application/json", body=payload
+                ))
+                page = context.new_page()
+                url = base if target == "index" else base + (
+                    PAGE_14 if target == "reading_data" else INDIVIDUAL
+                )
+                assert page.goto(url).status == 200
+                if target == "index":
+                    expect(page.locator("#erro")).to_contain_text("Não foi possível carregar o catálogo público")
+                    expect(page.locator("#catalogo a")).to_have_count(0)
+                elif target == "reading_data":
+                    first = page.locator(".page-question").first
+                    expect(first).to_contain_text("Não foi possível carregar o texto e as alternativas.")
+                    expect(first.locator("input[type=radio]")).to_have_count(0)
+                else:
+                    message = "Não foi possível carregar " + (
+                        "o catálogo público." if target == "question_catalog" else "as alternativas."
+                    )
+                    expect(page.locator("#meta")).to_have_text(message)
+                    expect(page.locator("#form-resposta")).not_to_be_visible()
+                assert page.evaluate("Object.keys(localStorage).length") == 0
+                print(f"PASS HTTP {status} {target}: valid JSON error body rejected, no response registered")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -303,6 +337,7 @@ def main():
             test_mobile(checked_context, base, playwright.devices["iPhone 13"], args.screenshots)
             test_desktop_and_resize(checked_context, base, args.screenshots)
             test_published_content(checked_context, base)
+            test_http_error_responses(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)

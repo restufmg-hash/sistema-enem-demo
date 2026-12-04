@@ -185,7 +185,9 @@ async function iniciar() {
 
   let catalogo;
   try {
-    catalogo = await (await fetch("catalogo.json", { cache: "no-store" })).json();
+    const respostaCatalogo = await fetch("catalogo.json", { cache: "no-store" });
+    if (!respostaCatalogo.ok) throw new Error("Catálogo indisponível");
+    catalogo = await respostaCatalogo.json();
   } catch (_) {
     falha("Não foi possível carregar o catálogo público.");
     return;
@@ -268,7 +270,9 @@ async function iniciar() {
 
   let dados;
   try {
-    dados = await (await fetch(item.data, { cache: "no-store" })).json();
+    const respostaQuestao = await fetch(item.data, { cache: "no-store" });
+    if (!respostaQuestao.ok) throw new Error("Questão indisponível");
+    dados = await respostaQuestao.json();
   } catch (_) {
     falha("Não foi possível carregar as alternativas.");
     return;
