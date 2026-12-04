@@ -272,7 +272,7 @@ async function iniciar() {
   try {
     const respostaQuestao = await fetch(item.data, { cache: "no-store" });
     if (!respostaQuestao.ok) throw new Error("Questão indisponível");
-    dados = await respostaQuestao.json();
+    dados = validarQuestaoPublica(await respostaQuestao.json(), item.question_id);
   } catch (_) {
     falha("Não foi possível carregar as alternativas.");
     return;

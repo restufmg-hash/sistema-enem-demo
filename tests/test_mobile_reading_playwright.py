@@ -306,6 +306,40 @@ def test_http_error_responses(new_context, base):
                 print(f"PASS HTTP {status} {target}: valid JSON error body rejected, no response registered")
 
 
+def test_question_payload_contract(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    item = next(row for row in catalog["items"] if row["question_id"] == QUESTION_ID)
+    model = json.loads((ROOT / item["data"]).read_text(encoding="utf-8"))
+    variants = {
+        "wrong_identity": {**model, "question_id": "enem:2099:synthetic:d1:q001"},
+        "missing_identity": {key: value for key, value in model.items() if key != "question_id"},
+        "null_model": None,
+        "invalid_options": {**model, "options": {}},
+        "missing_option": {**model, "options": model["options"][:-1]},
+        "duplicate_option": {**model, "options": model["options"][:-1] + [model["options"][0]]},
+        "invalid_blocks": {**model, "blocks": {}},
+    }
+    for name, model_variant in variants.items():
+        for reading in (False, True):
+            with new_context(viewport={"width": 390, "height": 844}) as context:
+                payload = json.dumps(model_variant)
+                context.route("**/" + item["data"], lambda route: route.fulfill(
+                    status=200, content_type="application/json", body=payload
+                ))
+                page = context.new_page()
+                assert page.goto(base + (PAGE_14 if reading else INDIVIDUAL)).status == 200
+                if reading:
+                    first = page.locator(".page-question").first
+                    expect(first).to_contain_text("Não foi possível carregar o texto e as alternativas.")
+                    expect(first.locator("input[type=radio]")).to_have_count(0)
+                else:
+                    expect(page.locator("#meta")).to_have_text("Não foi possível carregar as alternativas.")
+                    expect(page.locator("#form-resposta")).not_to_be_visible()
+                    expect(page.locator("#alternativas input")).to_have_count(0)
+                assert page.evaluate("Object.keys(localStorage).length") == 0
+                print(f"PASS payload {name} reading={reading}: incompatible model rejected without local answer")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -338,6 +372,7 @@ def main():
             test_desktop_and_resize(checked_context, base, args.screenshots)
             test_published_content(checked_context, base)
             test_http_error_responses(checked_context, base)
+            test_question_payload_contract(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)

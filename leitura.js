@@ -69,6 +69,17 @@ function imagemDeLeitura(caminho, descricao) {
   return figura;
 }
 
+function validarQuestaoPublica(dados, idEsperado) {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados) ||
+      typeof idEsperado !== "string" || !idEsperado || dados.question_id !== idEsperado ||
+      !Array.isArray(dados.blocks) || !Array.isArray(dados.options) ||
+      dados.options.length !== 5 ||
+      dados.options.some((opcao, indice) => opcao?.label !== "ABCDE"[indice])) {
+    throw new Error("Questão pública incompatível com o catálogo");
+  }
+  return dados;
+}
+
 async function questaoParaLeitura(item) {
   const cartao = elementoDeLeitura("article", "", "page-question");
   const titulo = elementoDeLeitura("h3", "Questão " + item.numero_oficial);
@@ -84,7 +95,7 @@ async function questaoParaLeitura(item) {
   try {
     const resposta = await fetch(item.data, { cache: "no-store" });
     if (!resposta.ok) throw new Error("Questão indisponível");
-    const dados = await resposta.json();
+    const dados = validarQuestaoPublica(await resposta.json(), item.question_id);
     const idioma = item.occurrence?.idioma;
     for (const bloco of dados.blocks || []) {
       const texto = bloco.text?.replace(/^QUESTÃO \d+\s*(?:\r?\n|$)/i, "").trim();
