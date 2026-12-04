@@ -112,7 +112,6 @@ async function questaoParaLeitura(item) {
       });
       const identificador = elementoDeLeitura("span", opcao.label + " — ");
       const texto = elementoDeLeitura("span", opcao.text);
-      if (idioma) texto.lang = idioma;
       const descricao = document.createElement("span");
       descricao.append(identificador, texto);
       rotulo.append(radio, descricao);

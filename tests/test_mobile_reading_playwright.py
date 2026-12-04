@@ -173,6 +173,11 @@ def test_published_content(new_context, base):
                 expect(page.get_by_text("Anulada pelo INEP", exact=True)).to_be_visible()
             if "idioma=" in query:
                 expect(page.locator(".page-description").first).to_have_attribute("lang", query[-2:])
+                # Foreign-language stimuli retain their language; A-E are Portuguese.
+                option_languages = page.locator(".option > span > span:last-child").evaluate_all(
+                    "nodes => nodes.map(node => node.closest('[lang]').lang)"
+                )
+                assert option_languages == ["pt-BR"] * (5 * len(numbers)), option_languages
             expect(page.locator("#page-questions input[type=radio]")).to_have_count(5 * len(numbers))
             page.locator("#page-reading-mode").click()
             assert_images(page, images)
