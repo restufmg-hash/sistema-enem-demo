@@ -1,0 +1,221 @@
+"""Run the real Chromium journeys locally, or against the published Demo with --base-url."""
+
+import argparse
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+from threading import Thread
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE_14 = "questao.html?ano=2024&dia=2&pagina=14&caderno=cdamarelo&cor=amarelo"
+PRIVATE_FIELDS = {
+    "answer_key", "correct_answer", "correct_option", "didactic_solution", "gabarito",
+    "official_answer", "resolution", "solution",
+}
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+@contextmanager
+def demo_url(public_url):
+    if public_url:
+        yield public_url.rstrip("/") + "/"
+        return
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=ROOT)) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/"
+        finally:
+            server.shutdown()
+
+
+def open_page(page, url):
+    assert page.goto(url).status == 200
+    expect(page.locator("#page-questions")).to_have_attribute("aria-busy", "false")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def assert_images(page, count):
+    images = page.locator("#page-questions img")
+    expect(images).to_have_count(count)
+    for image in images.all():
+        image.evaluate("image => image.decode()")
+        assert image.get_attribute("alt")
+
+
+def assert_public_model(value):
+    if isinstance(value, dict):
+        assert not PRIVATE_FIELDS.intersection(key.lower() for key in value)
+        for entry in value.values():
+            assert_public_model(entry)
+    elif isinstance(value, list):
+        for entry in value:
+            assert_public_model(entry)
+    elif isinstance(value, str):
+        assert not re.search(
+            r"\b(?:gabarito|(?:resposta|alternativa)\s+correta)\s*[:=]\s*\(?[A-E]\b", value, re.I,
+        )
+
+
+def test_mobile(new_context, base, device, output):
+    with new_context(**device) as context:
+        page = context.new_page()
+        assert page.goto(base).status == 200
+        page.get_by_role("link", name=re.compile(r"^Questão 128\s")).click()
+        page.get_by_role("link", name="Ler questões desta página").click()
+        expect(page.locator("#page-questions")).to_have_attribute("aria-busy", "false")
+        toggle = page.locator("#page-reading-mode")
+        expect(toggle).to_have_text("Ver página inteira")
+        expect(toggle).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".page-columns")).to_have_css("grid-template-columns", re.compile(r"^\S+px$"))
+        expect(page.locator(".page-description").first).to_have_css("font-size", "16px")
+        expect(page.locator("#page-zoom-plus")).to_be_disabled()
+        expect(page.locator("#form-resposta")).not_to_be_visible()
+        first = page.locator(".page-question").first
+        first.locator("summary").click()
+        expect(first.locator("img")).to_be_visible()
+        first.locator("summary").click()
+        first.locator('input[value="B"]').check()
+        page.reload()
+        expect(first.locator('input[value="B"]')).to_be_checked()
+        toggle.focus()
+        toggle.press("Space")
+        expect(toggle).to_have_text("Ler questões")
+        expect(toggle).to_be_focused()
+        expect(page.locator("#page-zoom-plus")).to_be_enabled()
+        page.locator("#page-zoom-plus").click()
+        expect(page.locator("#page-status")).to_have_text("Zoom da página: 120%")
+        page.locator("#page-zoom-fit").click()
+        expect(page.locator("#page-status")).to_have_text("Zoom da página: 100%")
+        toggle.click()
+        expect(first.locator('input[value="B"]')).to_be_checked()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if output:
+            page.screenshot(path=output / "leitura-celular.png", animations="disabled")
+        print("PASS celular 390 px: acesso pelo catálogo, texto 16 px, imagem expansível, teclado, zoom e rascunho após reload")
+
+
+def test_desktop_and_resize(new_context, base, output):
+    with new_context(viewport={"width": 1365, "height": 900}) as context:
+        page = context.new_page()
+        open_page(page, base + PAGE_14)
+        toggle = page.locator("#page-reading-mode")
+        expect(toggle).to_have_text("Ler questões")
+        expect(page.locator(".page-columns")).to_have_css("grid-template-columns", re.compile(r"^\S+px \S+px$"))
+        expect(page.locator(".page-question h3")).to_have_text([f"Questão {n}" for n in range(128, 133)])
+        expect(page.locator("#page-questions input[type=radio]")).to_have_count(25)
+        assert_images(page, 5)
+        if output:
+            page.screenshot(path=output / "pagina-desktop.png", animations="disabled")
+        first = page.locator(".page-question").first
+        id_ = "enem:2024:regular_nacional:d2:q128"
+        draft_key = "sistema_enem_rascunho_v1_" + id_
+        answer_key = "sistema_enem_primeira_" + id_
+        page.evaluate(
+            """([draft, answer]) => {
+                localStorage.setItem(draft, JSON.stringify({ selected_option: 'C', confidence: 4 }));
+                localStorage.setItem(answer, 'A');
+            }""", [draft_key, answer_key],
+        )
+        page.reload()
+        expect(first.locator('input[value="C"]')).to_be_checked()
+        page.set_viewport_size({"width": 320, "height": 750})
+        expect(toggle).to_have_text("Ver página inteira")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        first.locator('input[value="D"]').check()
+        restored = page.evaluate(
+            "([draft, answer]) => [JSON.parse(localStorage.getItem(draft)), localStorage.getItem(answer)]",
+            [draft_key, answer_key],
+        )
+        assert restored == [{"selected_option": "D", "confidence": 4}, "A"]
+        page.set_viewport_size({"width": 1365, "height": 900})
+        expect(toggle).to_have_text("Ler questões")
+        expect(first.locator('input[value="D"]')).to_be_checked()
+        toggle.click()
+        page.set_viewport_size({"width": 320, "height": 750})
+        page.set_viewport_size({"width": 1365, "height": 900})
+        expect(toggle).to_have_text("Ver página inteira")
+        expect(first.locator('input[value="D"]')).to_be_checked()
+        print("PASS desktop 1365 px e reflow a 320 px: vista em duas colunas, 5 imagens, 25 alternativas e seleção/manual preservadas")
+
+
+def test_published_content(new_context, base):
+    with new_context(viewport={"width": 390, "height": 844}) as context:
+        page = context.new_page()
+        cases = [
+            ("id=enem2024-d2-cdamarelo-q124&pagina=13", range(124, 128), 4),
+            ("ano=2024&dia=2&pagina=15&caderno=cdamarelo", [133], 1),
+            ("id=enem2024-d2-cdamarelo-q102&pagina=5", [101, 102, 103], 3),
+            ("ano=2025&dia=1&pagina=2&idioma=en", [1, 2, 3], 3),
+            ("ano=2025&dia=1&pagina=4&idioma=es", [1, 2, 3], 3),
+            ("ano=2025&dia=1&pagina=7&idioma=pt", range(6, 11), 10),
+        ]
+        for query, numbers, images in cases:
+            open_page(page, base + "questao.html?" + query)
+            expect(page.locator(".page-question h3")).to_have_text([
+                re.compile(rf"^Questão {number}(?:Anulada pelo INEP)?$") for number in numbers
+            ])
+            if "q102" in query:
+                expect(page.get_by_text("Anulada pelo INEP", exact=True)).to_be_visible()
+            if "idioma=" in query:
+                expect(page.locator(".page-description").first).to_have_attribute("lang", query[-2:])
+            expect(page.locator("#page-questions input[type=radio]")).to_have_count(5 * len(numbers))
+            page.locator("#page-reading-mode").click()
+            assert_images(page, images)
+        assert page.goto(base + "questao.html?pagina=999&ano=2024").status == 200
+        expect(page.get_by_text(re.compile(r"Página não encontrada"))).to_be_visible()
+        assert page.goto(base + "enem2024-q122.html").status == 200
+        expect(page.locator("#form-resposta")).to_be_visible()
+        page.locator('#form-resposta input[value="A"]').check()
+        page.get_by_role("button", name="Registrar minha resposta").click()
+        expect(page.locator("#resultado")).to_contain_text("apenas neste navegador")
+        print("PASS conteúdo público: p13, p15 disponível, anulada, idiomas, texto-base, link antigo e resposta individual local")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url")
+    parser.add_argument("--screenshots", type=Path)
+    args = parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+
+    catalog = json.loads((ROOT / "catalogo.json").read_text())
+    assert_public_model(catalog)
+    for row in catalog["items"]:
+        assert_public_model(json.loads((ROOT / row["data"]).read_text()))
+
+    with demo_url(args.base_url) as base, sync_playwright() as playwright:
+        expected_host = urlsplit(base).netloc
+        requests, errors = [], []
+        # Observe every page created for the journeys, including production readback.
+        browser = playwright.chromium.launch(headless=True)
+        def checked_context(**settings):
+            context = browser.new_context(**settings)
+            context.on("request", lambda request: requests.append((request.method, urlsplit(request.url).netloc)))
+            context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
+            return context
+
+        try:
+            test_mobile(checked_context, base, playwright.devices["iPhone 13"], args.screenshots)
+            test_desktop_and_resize(checked_context, base, args.screenshots)
+            test_published_content(checked_context, base)
+        finally:
+            browser.close()
+        assert requests and set(requests) == {("GET", expected_host)}, requests
+        assert not errors, errors
+        print(f"PASS privacidade e regressão: {len(catalog['items'])} modelos públicos, 0 POST, 0 origens externas e 0 erros JS")
+
+
+if __name__ == "__main__":
+    main()

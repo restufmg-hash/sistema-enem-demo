@@ -31,6 +31,33 @@
   #resultado.ok { background: #ecf8ef; color: #1e5b2a; border-color: #b6dfc2; }
   #resultado.erro { background: #fdf0ee; color: #7a2415; border-color: #f2c0b3; }
   footer { max-width: 880px; margin: 1rem auto 2rem; padding: 0 1rem; font-size: .72rem; color: #718096; }
+  main.modo-pagina { max-width: 1140px; }
+  #page-link { min-height: 44px; align-items: center; color: #0d2b45; }
+  #page-link:not([hidden]) { display: inline-flex; }
+  #page-title { margin: 0; font-size: 1.4rem; }
+  #page-toolbar, #page-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  #page-toolbar button { min-height: 44px; margin: 0; padding: .55rem .85rem; }
+  #page-zoom button:disabled { opacity: .65; cursor: default; }
+  #page-status { margin: .65rem 0; font-size: .9rem; color: #4a5568; }
+  #page-viewport { overflow: auto; width: 100%; }
+  .page-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; width: var(--page-width, 100%); }
+  .page-question { min-width: 0; padding: 1rem; border: 1px solid #d6dbe3; border-radius: 10px; overflow-wrap: anywhere; }
+  .page-question h3 { font-size: 1.1rem; margin: 0 0 .5rem; }
+  .page-question figure { margin: .5rem 0 0; }
+  .page-question img { display: block; }
+  .page-question summary { display: list-item; cursor: pointer; min-height: 44px; padding: .6rem 0; }
+  .page-description { display: none; white-space: pre-line; }
+  .page-question .option { display: flex; align-items: baseline; min-height: 44px; }
+  .page-question .option input { flex: none; }
+  #page-viewport:not(.read-mode) summary { display: none; }
+  #page-viewport.read-mode .page-columns { width: 100%; grid-template-columns: minmax(0, 1fr); }
+  #page-viewport.read-mode .page-description { display: block; font-size: 1rem; line-height: 1.5; }
+  #page-viewport.read-mode .option { font-size: 1rem; line-height: 1.5; }
+  #page-shell :focus-visible, #page-link:focus-visible { outline: 3px solid #235e94; outline-offset: 2px; }
+  @media (max-width: 600px) {
+    #page-shell, .page-question { padding: .75rem; }
+    .page-columns { gap: .6rem; }
+  }
 </style>
 </head>
 <body>
@@ -38,6 +65,7 @@
 <main>
   <div class="card" id="card">
     <p class="meta" id="meta">Carregando…</p>
+    <a id="page-link" hidden>Ler questões desta página</a>
     <figure id="figura_texto" hidden>
       <img id="enunciado_texto" alt="">
       <figcaption>Texto-base compartilhado (autoria INEP), exibido sem qualquer alteração.</figcaption>
@@ -59,12 +87,28 @@
     </form>
     <div id="resultado" role="status" aria-live="polite"></div>
   </div>
+  <section class="card" id="page-shell" aria-labelledby="page-title" hidden>
+    <h2 id="page-title"></h2>
+    <p class="meta" id="page-source"></p>
+    <p>Questões publicadas desta página. As seleções ficam neste navegador.</p>
+    <div id="page-toolbar">
+      <button type="button" id="page-reading-mode" aria-label="Ler questões / Ver página inteira" aria-pressed="false" aria-controls="page-viewport">Ler questões</button>
+      <div id="page-zoom" role="group" aria-label="Zoom da página">
+        <button type="button" id="page-zoom-minus" aria-label="Reduzir zoom">Zoom −</button>
+        <button type="button" id="page-zoom-fit" aria-label="Ajustar à largura">Ajustar</button>
+        <button type="button" id="page-zoom-plus" aria-label="Ampliar zoom">Zoom +</button>
+      </div>
+    </div>
+    <p id="page-status" role="status"></p>
+    <div id="page-viewport"><div class="page-columns" id="page-questions"></div></div>
+  </section>
 </main>
 <footer>
   <p id="fonte">Fonte oficial: INEP.</p>
   <p>A alternativa correta não é exibida nem conferida nesta página; a conferência acontece no sistema, no servidor.</p>
 </footer>
 <script src="config.js"></script>
+<script src="leitura.js"></script>
 <script>
 const SILENCIADO = { api: (window.SISTEMA_ENEM_API || "").trim() };
 
@@ -185,6 +229,21 @@ async function iniciar() {
   let item = porId.item;
   let candidatos = porId.matches;
 
+  if (params.has("pagina")) {
+    const pagina = intOrUndef(params.get("pagina"));
+    const origens = new Set((id ? [item].filter(Boolean) : filtrarPorOcorrencia(items, occ))
+      .map(chaveOrigemPagina));
+    const questoes = items.filter(questao => Number(questao.pagina) === pagina &&
+      origens.has(chaveOrigemPagina(questao)) &&
+      (!occ.idioma || normIdioma(questao.occurrence?.idioma) === occ.idioma));
+    if (new Set(questoes.map(chaveOrigemPagina)).size === 1) {
+      await abrirLeituraPagina(questoes);
+    } else {
+      falha("Página não encontrada ou ambígua. Abra a leitura pelo índice de questões.");
+    }
+    return;
+  }
+
   if (!item) {
     const porOcc = filtrarPorOcorrencia(items, occ);
     if (porOcc.length === 1) {
@@ -220,6 +279,9 @@ async function iniciar() {
   meta.innerHTML = "<strong>Questão " + item.numero_oficial + "</strong> · " + item.prova +
     ", página " + item.pagina + " · " + item.area +
     (item.anulada ? '<span class="badge">ANULADA pelo INEP</span>' : "");
+  const linkPagina = document.getElementById("page-link");
+  linkPagina.href = "questao.html?" + new URLSearchParams({ id: item.id, pagina: item.pagina });
+  mostrar(linkPagina, true);
 
   const imgTexto = document.getElementById("enunciado_texto");
   if (item.imagem_texto) {
