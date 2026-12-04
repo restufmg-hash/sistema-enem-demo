@@ -120,9 +120,9 @@
       "label": "A",
       "bbox": [
         32.01,
-        403.83,
-        42.01,
-        413.83
+        406.05,
+        41.76,
+        415.8
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -132,9 +132,9 @@
       "label": "B",
       "bbox": [
         32.01,
-        417.27,
-        42.01,
-        427.27
+        419.48,
+        41.76,
+        429.23
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -144,9 +144,9 @@
       "label": "C",
       "bbox": [
         32.01,
-        430.7,
-        42.01,
-        440.7
+        432.92,
+        41.76,
+        442.67
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -156,9 +156,9 @@
       "label": "D",
       "bbox": [
         32.01,
-        456.15,
-        42.01,
-        466.15
+        458.37,
+        41.76,
+        468.12
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -168,9 +168,9 @@
       "label": "E",
       "bbox": [
         32.01,
-        481.6,
-        42.01,
-        491.6
+        483.82,
+        41.76,
+        493.57
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -180,9 +180,9 @@
       "label": "A",
       "bbox": [
         32.01,
-        673.96,
-        42.01,
-        683.96
+        676.18,
+        41.76,
+        685.93
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -192,9 +192,9 @@
       "label": "B",
       "bbox": [
         32.01,
-        687.4,
-        42.01,
-        697.4
+        689.62,
+        41.76,
+        699.37
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -204,9 +204,9 @@
       "label": "C",
       "bbox": [
         32.01,
-        700.83,
-        42.01,
-        710.83
+        703.05,
+        41.76,
+        712.8
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -216,9 +216,9 @@
       "label": "D",
       "bbox": [
         32.01,
-        714.26,
-        42.01,
-        724.26
+        716.48,
+        41.76,
+        726.23
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -228,9 +228,9 @@
       "label": "E",
       "bbox": [
         32.01,
-        727.69,
-        42.01,
-        737.69
+        729.92,
+        41.76,
+        739.67
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -240,9 +240,9 @@
       "label": "A",
       "bbox": [
         290.29,
-        580.61,
-        300.29,
-        590.61
+        582.82,
+        300.04,
+        592.57
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -252,9 +252,9 @@
       "label": "B",
       "bbox": [
         290.29,
-        593.72,
-        300.29,
-        603.72
+        595.94,
+        300.04,
+        605.69
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -264,9 +264,9 @@
       "label": "C",
       "bbox": [
         290.29,
-        606.83,
-        300.29,
-        616.83
+        609.05,
+        300.04,
+        618.8
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -276,9 +276,9 @@
       "label": "D",
       "bbox": [
         290.29,
-        619.95,
-        300.29,
-        629.95
+        622.17,
+        300.04,
+        631.92
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
@@ -288,9 +288,9 @@
       "label": "E",
       "bbox": [
         290.29,
-        633.06,
-        300.29,
-        643.06
+        635.28,
+        300.04,
+        645.03
       ],
       "kind": "answer_circle",
       "source": "INEP PDF native line coordinates"
