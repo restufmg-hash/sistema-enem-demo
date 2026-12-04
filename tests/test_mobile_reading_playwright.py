@@ -307,6 +307,52 @@ def test_http_error_responses(new_context, base):
                 print(f"PASS HTTP {status} {target}: valid JSON error body rejected, no response registered")
 
 
+def test_required_question_images(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    individual = next(row for row in catalog["items"] if row["question_id"] == QUESTION_ID)
+    shared = next(row for row in catalog["items"] if row.get("imagem_texto"))
+    for viewport in ({"width": 1365, "height": 900}, {"width": 390, "height": 844}):
+        for scenario in ("pending", "missing", "corrupt", "shared_unavailable"):
+            item = shared if scenario == "shared_unavailable" else individual
+            resource = item["imagem_texto"] if scenario == "shared_unavailable" else item["imagem"]
+            first_key = "sistema_enem_primeira_" + item["question_id"]
+            draft_key = "sistema_enem_rascunho_v1_" + item["question_id"]
+            with new_context(viewport=viewport) as context:
+                origin = urlsplit(base).scheme + "://" + urlsplit(base).netloc
+                context.add_init_script("if (location.origin === " + json.dumps(origin) + ") {"
+                                        "localStorage.setItem(" + json.dumps(first_key) + ", 'B');"
+                                        "localStorage.setItem(" + json.dumps(draft_key) + ", '{\"selected_option\":\"C\"}'); }")
+                pending = []
+                if scenario == "pending":
+                    context.route("**/" + resource, lambda route: pending.append(route))
+                else:
+                    status = {"missing": 404, "corrupt": 200, "shared_unavailable": 503}[scenario]
+                    body = b"invalid PNG" if scenario == "corrupt" else b""
+                    context.route("**/" + resource, lambda route: route.fulfill(
+                        status=status, content_type="image/png", body=body))
+                page = context.new_page()
+                with page.expect_response("**/" + item["data"]) as data_response:
+                    assert page.goto(base + "questao.html?id=" + item["id"],
+                                     wait_until="domcontentloaded").status == 200
+                data_response.value.body()
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                expect(page.locator("#form-resposta")).not_to_be_visible(timeout=2000)
+                expect(page.locator("#alternativas input")).to_have_count(0)
+                if scenario == "pending":
+                    assert len(pending) == 1
+                    pending[0].fulfill(status=200, content_type="image/png", body=(ROOT / resource).read_bytes())
+                else:
+                    expect(page.locator("#meta")).to_have_text("Não foi possível carregar as imagens da questão.")
+                    context.unroute("**/" + resource)
+                    page.reload()
+                expect(page.locator("#form-resposta")).to_be_visible()
+                expect(page.locator('#alternativas input[value="C"]')).to_be_checked()
+                expect(page.locator("#resultado")).to_contain_text("alternativa B")
+                assert page.evaluate("key => localStorage.getItem(key)", first_key) == "B"
+                assert page.evaluate("key => JSON.parse(localStorage.getItem(key)).selected_option", draft_key) == "C"
+                print(f"PASS imagem obrigatória {scenario} {viewport['width']} px: aguarda/recusa mídia, recupera sem alterar respostas")
+
+
 def test_question_payload_contract(new_context, base):
     catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
     item = next(row for row in catalog["items"] if row["question_id"] == QUESTION_ID)
@@ -431,6 +477,7 @@ def main():
             test_desktop_and_resize(checked_context, base, args.screenshots)
             test_published_content(checked_context, base)
             test_http_error_responses(checked_context, base)
+            test_required_question_images(checked_context, base)
             test_question_payload_contract(checked_context, base)
             test_catalog_metadata_is_text(checked_context, base)
             test_catalog_payload_contract(checked_context, base)

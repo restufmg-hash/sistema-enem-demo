@@ -286,6 +286,14 @@ async function iniciar() {
     return;
   }
 
+  try {
+    const imagens = item.imagem_texto ? [img, imgTexto] : [img];
+    await Promise.all(imagens.map(imagem => imagem.decode()));
+  } catch (_) {
+    falha("Não foi possível carregar as imagens da questão.");
+    return;
+  }
+
   const container = document.getElementById("alternativas");
   container.textContent = "";
   const idQuestao = item.question_id;
