@@ -262,6 +262,7 @@ async function iniciar() {
   mostrar(document.getElementById("form-resposta"), true);
 
   const confiancaContainer = document.getElementById("confianca");
+  if (!SILENCIADO.api) confiancaContainer.closest("fieldset").hidden = true;
   for (let i = 1; i <= 5; i += 1) {
     const rotulo = document.createElement("label");
     rotulo.className = "option";
