@@ -1,3 +1,9 @@
+## Regra operacional — sem Apps Script e sem backend duplicado (04/12/2026)
+
+A Demo pública é uma demonstração estática. **Não usar Google Apps Script**, endpoints `script.google.com`, projetos/deployments `.gs` ou Google Sheets como backend de tentativas. Não criar backend ou armazenamento paralelo para duplicar o Sistema ENEM.
+
+O backend/API existente do Sistema ENEM é a única implementação de tentativas e correção. A Demo só poderá enviar respostas quando houver um endpoint público seguro já existente e suportado; nunca usar o endereço privado/Tailscale do ambiente QA nem inventar uma URL. Enquanto essa condição não existir, a Demo mantém a resposta somente no navegador e informa isso claramente, sem alegar persistência ou correção no servidor. Catálogo e mídias públicas existentes são preservados.
+
 # Sistema ENEM — demonstração pública
 
 Este repositório contém páginas HTML, scripts, catálogo e recursos estáticos usados pela demonstração pública do Sistema ENEM. Não é a fonte editorial de verdade e não substitui o controle privado de aprovação, revisão e gabarito. A integração de novas questões exige validação editorial e publicação explicitamente autorizada.
