@@ -206,6 +206,7 @@ def test_individual_recovery(new_context, base, settings, label):
         destino = page.get_by_role("link", name="acesse o Sistema ENEM").get_attribute("href")
         assert page.goto(base + INDIVIDUAL).status == 200
         expect(page.get_by_role("link", name="acesse o Sistema ENEM")).to_have_attribute("href", destino)
+        expect(page.locator("#form-resposta")).to_be_visible()
         page.locator("#enunciado").evaluate("image => image.decode()")
         assert not page.locator('script[src="config.js"]').count()
         b = page.locator('#alternativas input[value="B"]')
