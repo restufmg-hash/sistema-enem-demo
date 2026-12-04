@@ -15,6 +15,10 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE_14 = "questao.html?ano=2024&dia=2&pagina=14&caderno=cdamarelo&cor=amarelo"
+INDIVIDUAL = "questao.html?id=enem2024-d2-cdamarelo-q128"
+QUESTION_ID = "enem:2024:regular_nacional:d2:q128"
+DRAFT_KEY = "sistema_enem_rascunho_v1_" + QUESTION_ID
+FIRST_KEY = "sistema_enem_primeira_" + QUESTION_ID
 PRIVATE_FIELDS = {
     "answer_key", "correct_answer", "correct_option", "didactic_solution", "gabarito",
     "official_answer", "resolution", "solution",
@@ -182,6 +186,87 @@ def test_published_content(new_context, base):
         print("PASS conteúdo público: p13, p15 disponível, anulada, idiomas, texto-base, link antigo e resposta individual local")
 
 
+def register(page, touch=False):
+    button = page.get_by_role("button", name="Registrar minha resposta")
+    button.evaluate("button => button.scrollIntoView({ block: 'center' })")
+    (button.tap if touch else button.click)(timeout=6000)
+
+
+def test_individual_recovery(new_context, base, settings, label):
+    with new_context(**settings) as context:
+        # A configuração antiga, mesmo preenchida, já não governa o fluxo público.
+        context.add_init_script("window.SISTEMA_ENEM_API = location.origin + '/teste-sem-post';")
+        page = context.new_page()
+        assert page.goto(base).status == 200
+        destino = page.get_by_role("link", name="acesse o Sistema ENEM").get_attribute("href")
+        assert page.goto(base + INDIVIDUAL).status == 200
+        expect(page.get_by_role("link", name="acesse o Sistema ENEM")).to_have_attribute("href", destino)
+        page.locator("#enunciado").evaluate("image => image.decode()")
+        assert not page.locator('script[src="config.js"]').count()
+        b = page.locator('#alternativas input[value="B"]')
+        c = page.locator('#alternativas input[value="C"]')
+        status = page.locator("#resultado")
+        b.check()
+        expect(status).to_contain_text("guardada como rascunho")
+        assert page.evaluate("key => localStorage.getItem(key)", FIRST_KEY) is None
+        page.reload()
+        expect(b).to_be_checked()
+        expect(status).to_contain_text("Rascunho recuperado")
+        page.locator("#enunciado").evaluate("image => image.decode()")
+        register(page, settings.get("has_touch", False))
+        expect(status).to_contain_text("alternativa B")
+        page.reload()
+        expect(b).to_be_checked()
+        expect(status).to_contain_text("alternativa B")
+
+        page.get_by_role("link", name="Ler questões desta página").click()
+        first = page.locator(".page-question").first
+        expect(first.locator('input[value="B"]')).to_be_checked()
+        first.locator('input[value="C"]').check()
+        expect(first.get_by_role("status")).to_have_text("Rascunho guardado neste navegador.")
+        toggle = page.locator("#page-reading-mode")
+        toggle.click()
+        toggle.click()
+        expect(first.locator('input[value="C"]')).to_be_checked()
+        first.get_by_role("link", name="Abrir questão 128").click()
+        expect(c).to_be_checked()
+        expect(status).to_contain_text("A seleção atual é diferente")
+        page.locator("#enunciado").evaluate("image => image.decode()")
+        register(page, settings.get("has_touch", False))
+        expect(status).to_contain_text("alternativa B")
+        assert page.evaluate("key => localStorage.getItem(key)", FIRST_KEY) == "B"
+        assert page.evaluate("key => JSON.parse(localStorage.getItem(key)).selected_option", DRAFT_KEY) == "C"
+        assert page.evaluate("Object.keys(sessionStorage).length") == 0
+        print(f"PASS individual {label}: rascunho e primeira resposta recuperados, leitura e retorno preservados, link do Sistema mantido")
+
+
+def test_storage_failure(new_context, base):
+    cases = {
+        "escrita recusada": "Storage.prototype.setItem = () => { throw new DOMException('teste', 'QuotaExceededError'); };",
+        "escrita descartada": "Storage.prototype.setItem = () => {};",
+        "acesso bloqueado": "Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('teste', 'SecurityError'); } });",
+    }
+    for label, script in cases.items():
+        with new_context() as context:
+            context.add_init_script(script)
+            page = context.new_page()
+            assert page.goto(base + INDIVIDUAL).status == 200
+            radio = page.locator('#alternativas input[value="A"]')
+            radio.check()
+            status = page.locator("#resultado")
+            expect(status).to_contain_text("Não foi possível guardar o rascunho")
+            register(page)
+            expect(status).to_have_text("Não foi possível registrar a resposta neste navegador.")
+            page.reload()
+            expect(radio).not_to_be_checked()
+            expect(status).not_to_be_visible()
+            page.get_by_role("link", name="Ler questões desta página").click()
+            first = page.locator(".page-question").first
+            first.locator('input[value="B"]').check()
+            expect(first.get_by_role("status")).to_contain_text("Não foi possível guardar o rascunho")
+            print(f"PASS armazenamento {label}: individual e leitura informam falha, sem falsa confirmação")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -204,12 +289,18 @@ def main():
             context = browser.new_context(**settings)
             context.on("request", lambda request: requests.append((request.method, urlsplit(request.url).netloc)))
             context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
+            context.route("**/*", lambda route: route.continue_()
+                          if route.request.method == "GET" and urlsplit(route.request.url).netloc == expected_host
+                          else route.abort())
             return context
 
         try:
             test_mobile(checked_context, base, playwright.devices["iPhone 13"], args.screenshots)
             test_desktop_and_resize(checked_context, base, args.screenshots)
             test_published_content(checked_context, base)
+            test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
+            test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
+            test_storage_failure(checked_context, base)
         finally:
             browser.close()
         assert requests and set(requests) == {("GET", expected_host)}, requests

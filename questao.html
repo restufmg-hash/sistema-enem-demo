@@ -28,7 +28,6 @@
   button { background: #0d2b45; color: #fff; border: 0; border-radius: 10px; padding: .7rem 1.4rem; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: .5rem; }
   button:hover { background: #14405f; }
   #resultado { margin-top: 1rem; padding: .75rem .9rem; border-radius: 10px; font-weight: 600; display: none; background: #eef2f7; color: #2d3748; border: 1px solid #cbd5e0; }
-  #resultado.ok { background: #ecf8ef; color: #1e5b2a; border-color: #b6dfc2; }
   #resultado.erro { background: #fdf0ee; color: #7a2415; border-color: #f2c0b3; }
   footer { max-width: 880px; margin: 1rem auto 2rem; padding: 0 1rem; font-size: .72rem; color: #718096; }
   main.modo-pagina { max-width: 1140px; }
@@ -79,10 +78,6 @@
         <legend>Selecione uma alternativa</legend>
         <div id="alternativas"></div>
       </fieldset>
-      <fieldset>
-        <legend>Sua confiança</legend>
-        <div id="confianca" style="display:flex; gap:.4rem; flex-wrap:wrap"></div>
-      </fieldset>
       <button type="submit">Registrar minha resposta</button>
     </form>
     <div id="resultado" role="status" aria-live="polite"></div>
@@ -90,7 +85,7 @@
   <section class="card" id="page-shell" aria-labelledby="page-title" hidden>
     <h2 id="page-title"></h2>
     <p class="meta" id="page-source"></p>
-    <p>Questões publicadas desta página. As seleções ficam neste navegador.</p>
+    <p>Questões publicadas desta página. Os rascunhos usam o armazenamento do navegador.</p>
     <div id="page-toolbar">
       <button type="button" id="page-reading-mode" aria-label="Ler questões / Ver página inteira" aria-pressed="false" aria-controls="page-viewport">Ler questões</button>
       <div id="page-zoom" role="group" aria-label="Zoom da página">
@@ -105,13 +100,10 @@
 </main>
 <footer>
   <p id="fonte">Fonte oficial: INEP.</p>
-  <p>A alternativa correta não é exibida nem conferida nesta página; a conferência acontece no sistema, no servidor.</p>
+  <p>Para registrar tentativas e receber correção, <a href="https://enem-qa.tail5e19a3.ts.net/">acesse o Sistema ENEM</a>.</p>
 </footer>
-<script src="config.js"></script>
 <script src="leitura.js"></script>
 <script>
-const SILENCIADO = { api: (window.SISTEMA_ENEM_API || "").trim() };
-
 function mostrar(el, visivel) { el.hidden = !visivel; }
 
 function intOrUndef(v) {
@@ -176,31 +168,6 @@ function falha(mensagem) {
   mostrar(document.getElementById("figura"), false);
   mostrar(document.getElementById("figura_texto"), false);
   mostrar(document.getElementById("form-resposta"), false);
-}
-
-function primeiraChave(questionId) { return "sistema_enem_primeira_" + questionId; }
-
-function sessaoAnonima() {
-  try {
-    let s = localStorage.getItem("sistema_enem_anon_session");
-    if (!s) {
-      s = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(16).slice(2));
-      localStorage.setItem("sistema_enem_anon_session", s);
-    }
-    return s;
-  } catch (_) { return undefined; }
-}
-
-function idTentativa(questionId) {
-  // Um clique = um envio; o mesmo UUID e reutilizado em reenvios da mesma submissao
-  // (falha de rede), garantindo idempotencia no servidor. Liberado apos sucesso.
-  const chave = "sistema_enem_attempt_" + questionId;
-  const novo = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(16).slice(2));
-  try {
-    let s = sessionStorage.getItem(chave);
-    if (!s) { s = novo(); sessionStorage.setItem(chave, s); }
-    return { id: s, chave };
-  } catch (_) { return { id: novo(), chave: null }; }
 }
 
 async function iniciar() {
@@ -309,6 +276,8 @@ async function iniciar() {
 
   const container = document.getElementById("alternativas");
   container.textContent = "";
+  const idQuestao = item.question_id;
+  const anterior = selecaoDaLeitura(idQuestao);
   for (const opcao of dados.options || []) {
     const label = document.createElement("label");
     label.className = "option";
@@ -316,94 +285,43 @@ async function iniciar() {
     input.type = "radio";
     input.name = "alternativa";
     input.value = opcao.label;
+    input.checked = opcao.label === anterior;
     input.setAttribute("aria-label", "Alternativa " + opcao.label + ": " + opcao.text);
     label.appendChild(input);
     label.appendChild(document.createTextNode(" " + opcao.label + " — " + opcao.text));
     container.appendChild(label);
   }
-  mostrar(document.getElementById("form-resposta"), true);
+  const formulario = document.getElementById("form-resposta");
+  mostrar(formulario, true);
 
-  const confiancaContainer = document.getElementById("confianca");
-  if (!SILENCIADO.api) confiancaContainer.closest("fieldset").hidden = true;
-  for (let i = 1; i <= 5; i += 1) {
-    const rotulo = document.createElement("label");
-    rotulo.className = "option";
-    rotulo.style.margin = "0";
-    const entrada = document.createElement("input");
-    entrada.type = "radio";
-    entrada.name = "confianca";
-    entrada.value = String(i);
-    entrada.setAttribute("aria-label", "Confiança " + i + " de 5");
-    rotulo.appendChild(entrada);
-    rotulo.appendChild(document.createTextNode(" " + i));
-    confiancaContainer.appendChild(rotulo);
+  function informar(texto, erro = false) {
+    resultado.style.display = "block";
+    resultado.classList.toggle("erro", erro);
+    resultado.textContent = texto;
+  }
+  function mensagemPrimeira(primeira, atual) {
+    const registrada = "A primeira resposta registrada apenas neste navegador é a alternativa " + primeira + ".";
+    return atual && atual !== primeira ? registrada + " A seleção atual é diferente." : registrada;
   }
 
-  const chave = primeiraChave(item.question_id);
-  let primeira = null;
-  try { primeira = localStorage.getItem(chave); } catch (_) { primeira = null; }
+  const primeira = lerPrimeiraRespostaLocal(idQuestao);
+  if (primeira) informar(mensagemPrimeira(primeira, anterior));
+  else if (anterior) informar("Rascunho recuperado neste navegador.");
 
-  document.getElementById("form-resposta").addEventListener("submit", async (evento) => {
+  container.addEventListener("change", evento => {
+    const salva = guardarSelecaoDaLeitura(idQuestao, evento.target.value);
+    informar(salva ? "Seleção guardada como rascunho neste navegador." : "Não foi possível guardar o rascunho neste navegador.", !salva);
+  });
+
+  formulario.addEventListener("submit", evento => {
     evento.preventDefault();
-    const selecionada = document.querySelector('input[name="alternativa"]:checked');
-    resultado.style.display = "block";
-    resultado.className = "";
+    const selecionada = formulario.querySelector('input[name="alternativa"]:checked');
     if (!selecionada) {
-      resultado.textContent = "Selecione uma alternativa antes de registrar.";
+      informar("Selecione uma alternativa antes de registrar.", true);
       return;
     }
-    const confianca = document.querySelector('input[name="confianca"]:checked');
-    if (SILENCIADO.api && !confianca) {
-      resultado.textContent = "Selecione sua confiança de 1 a 5 antes de registrar.";
-      return;
-    }
-    if (primeira === null) {
-      try { localStorage.setItem(chave, selecionada.value); } catch (_) { /* sem armazenamento local */ }
-      primeira = selecionada.value;
-    }
-
-    if (!SILENCIADO.api) {
-      resultado.textContent = "Sua primeira resposta ficou registrada apenas neste navegador. Esta demonstração não envia tentativas ao servidor nem apresenta correção remota; o registro e a correção de tentativas pertencem ao aplicativo Sistema ENEM.";
-      return;
-    }
-    resultado.textContent = "Enviando ao servidor…";
-    const tentativa = idTentativa(item.question_id);
-    const endpoint = SILENCIADO.api.replace(/\/$/, "");
-    try {
-      // Application/json exigiria preflight CORS que o endpoint gratuito nao responde;
-      // text/plain (simple request) e lido pelo servidor como JSON.
-      const resposta = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          question_id: item.question_id,
-          selected_option: selecionada.value,
-          confidence: confianca ? Number(confianca.value) : 3,
-          client_attempt_id: tentativa.id,
-          anon_session_id: sessaoAnonima(),
-        }),
-      });
-      if (!resposta.ok) {
-        resultado.className = "erro";
-        resultado.textContent = "Não foi possível registrar no servidor agora (HTTP " + resposta.status + "). Sua resposta ficou guardada neste navegador.";
-        return;
-      }
-      try { if (tentativa.chave) sessionStorage.removeItem(tentativa.chave); } catch (_) { /* sem sessionStorage */ }
-      const corpo = await resposta.json();
-      resultado.className = "ok";
-      if (corpo.official_status === "annulled") {
-        resultado.textContent = "Questão anulada pelo INEP: não há alternativa correta. Sua tentativa foi registrada no servidor.";
-      } else if (corpo.correct === true) {
-        resultado.textContent = "Resposta registrada no servidor. Correta!";
-      } else if (corpo.correct === false) {
-        resultado.textContent = "Resposta registrada no servidor. Incorreta.";
-      } else {
-        resultado.textContent = "Resposta registrada no servidor.";
-      }
-    } catch (_) {
-      resultado.className = "erro";
-      resultado.textContent = "Falha de conexão com o servidor. Sua resposta ficou guardada neste navegador.";
-    }
+    const registrada = registrarPrimeiraRespostaLocal(idQuestao, selecionada.value);
+    informar(registrada ? mensagemPrimeira(registrada, selecionada.value) : "Não foi possível registrar a resposta neste navegador.", !registrada);
   });
 }
 

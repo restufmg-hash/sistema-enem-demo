@@ -2,21 +2,55 @@ function chaveOrigemPagina(item) {
   return JSON.stringify([item.prova, item.fonte]);
 }
 
-function selecaoDaLeitura(id) {
+function alternativaLocal(valor) {
+  return typeof valor === "string" && /^[A-E]$/.test(valor) ? valor : null;
+}
+
+function chavePrimeiraRespostaLocal(id) {
+  return "sistema_enem_primeira_" + id;
+}
+
+function lerPrimeiraRespostaLocal(id) {
+  try { return alternativaLocal(localStorage.getItem(chavePrimeiraRespostaLocal(id))); }
+  catch (_) { return null; }
+}
+
+function registrarPrimeiraRespostaLocal(id, alternativa) {
+  if (!alternativaLocal(alternativa)) return null;
   try {
-    const rascunho = JSON.parse(localStorage.getItem("sistema_enem_rascunho_v1_" + id));
-    return rascunho?.selected_option ?? localStorage.getItem("sistema_enem_primeira_" + id);
+    const chave = chavePrimeiraRespostaLocal(id);
+    const registrada = localStorage.getItem(chave);
+    if (registrada !== null) return alternativaLocal(registrada);
+    localStorage.setItem(chave, alternativa);
+    return alternativaLocal(localStorage.getItem(chave));
   } catch (_) {
     return null;
   }
 }
 
+function interpretarRascunho(valor) {
+  try {
+    const rascunho = JSON.parse(valor);
+    return rascunho && typeof rascunho === "object" && !Array.isArray(rascunho) ? rascunho : null;
+  } catch (_) { return null; }
+}
+
+function selecaoDaLeitura(id) {
+  try {
+    const rascunho = interpretarRascunho(localStorage.getItem("sistema_enem_rascunho_v1_" + id));
+    return alternativaLocal(rascunho?.selected_option) ?? lerPrimeiraRespostaLocal(id);
+  } catch (_) { return null; }
+}
+
 function guardarSelecaoDaLeitura(id, alternativa) {
+  if (!alternativaLocal(alternativa)) return false;
   try {
     const chave = "sistema_enem_rascunho_v1_" + id;
-    const rascunho = JSON.parse(localStorage.getItem(chave));
-    localStorage.setItem(chave, JSON.stringify({ ...rascunho, selected_option: alternativa }));
-  } catch (_) { /* A seleção continua disponível enquanto a página está aberta. */ }
+    const rascunho = interpretarRascunho(localStorage.getItem(chave));
+    const atualizado = JSON.stringify({ ...rascunho, selected_option: alternativa });
+    localStorage.setItem(chave, atualizado);
+    return localStorage.getItem(chave) === atualizado;
+  } catch (_) { return false; }
 }
 
 function elementoDeLeitura(tag, texto, classe) {
@@ -63,6 +97,8 @@ async function questaoParaLeitura(item) {
     const alternativas = document.createElement("fieldset");
     alternativas.append(elementoDeLeitura("legend", "Alternativas da questão " + item.numero_oficial));
     const anterior = selecaoDaLeitura(item.question_id);
+    const estado = elementoDeLeitura("p", "", "meta page-draft-status");
+    estado.setAttribute("role", "status");
     for (const opcao of dados.options || []) {
       const rotulo = elementoDeLeitura("label", "", "option");
       const radio = document.createElement("input");
@@ -70,7 +106,10 @@ async function questaoParaLeitura(item) {
       radio.name = "leitura-" + item.question_id;
       radio.value = opcao.label;
       radio.checked = opcao.label === anterior;
-      radio.addEventListener("change", () => guardarSelecaoDaLeitura(item.question_id, radio.value));
+      radio.addEventListener("change", () => {
+        estado.textContent = guardarSelecaoDaLeitura(item.question_id, radio.value)
+          ? "Rascunho guardado neste navegador." : "Não foi possível guardar o rascunho neste navegador.";
+      });
       const identificador = elementoDeLeitura("span", opcao.label + " — ");
       const texto = elementoDeLeitura("span", opcao.text);
       if (idioma) texto.lang = idioma;
@@ -79,7 +118,7 @@ async function questaoParaLeitura(item) {
       rotulo.append(radio, descricao);
       alternativas.append(rotulo);
     }
-    cartao.append(alternativas);
+    cartao.append(alternativas, estado);
   } catch (_) {
     cartao.append(imagens, elementoDeLeitura("p", "Não foi possível carregar o texto e as alternativas."));
   }
