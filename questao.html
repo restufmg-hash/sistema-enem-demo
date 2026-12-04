@@ -220,7 +220,7 @@ async function iniciar() {
       candidatos = porOcc;
     } else if (porOcc.length > 1) {
       const meta = document.getElementById("meta");
-      meta.innerHTML = "";
+      meta.replaceChildren();
       const p = document.createElement("p");
       p.textContent = "Mais de uma questão coincide com essa combinação. Escolha:";
       p.style.margin = "0 0 .4rem";
@@ -245,9 +245,17 @@ async function iniciar() {
 
   document.title = "Sistema ENEM — Questão " + item.numero_oficial + " (" + item.ano + ")";
   const meta = document.getElementById("meta");
-  meta.innerHTML = "<strong>Questão " + item.numero_oficial + "</strong> · " + item.prova +
-    ", página " + item.pagina + " · " + item.area +
-    (item.anulada ? '<span class="badge">ANULADA pelo INEP</span>' : "");
+  const tituloQuestao = document.createElement("strong");
+  tituloQuestao.textContent = "Questão " + item.numero_oficial;
+  meta.replaceChildren(tituloQuestao, document.createTextNode(
+    " · " + item.prova + ", página " + item.pagina + " · " + item.area
+  ));
+  if (item.anulada) {
+    const avisoAnulada = document.createElement("span");
+    avisoAnulada.className = "badge";
+    avisoAnulada.textContent = "ANULADA pelo INEP";
+    meta.appendChild(avisoAnulada);
+  }
   const linkPagina = document.getElementById("page-link");
   linkPagina.href = "questao.html?" + new URLSearchParams({ id: item.id, pagina: item.pagina });
   mostrar(linkPagina, true);

@@ -341,6 +341,32 @@ def test_question_payload_contract(new_context, base):
                 print(f"PASS payload {name} reading={reading}: incompatible model rejected without local answer")
 
 
+def test_catalog_metadata_is_text(new_context, base):
+    original = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    marker = '<svg onload="window.__catalogMetadataExecuted = true"></svg>'
+    for qid in (QUESTION_ID, "enem:2024:regular_nacional:d2:q102"):
+        for field in ("prova", "area", "numero_oficial", "pagina"):
+            catalog = json.loads(json.dumps(original))
+            item = next(row for row in catalog["items"] if row["question_id"] == qid)
+            item[field] = marker
+            with new_context(viewport={"width": 390, "height": 844}) as context:
+                context.route("**/catalogo.json", lambda route: route.fulfill(
+                    status=200, content_type="application/json", body=json.dumps(catalog)
+                ))
+                page = context.new_page()
+                assert page.goto(base + "questao.html?id=" + item["id"]).status == 200
+                expect(page.locator("#form-resposta")).to_be_visible()
+                meta = page.locator("#meta")
+                assert page.evaluate("window.__catalogMetadataExecuted === undefined"), field
+                expect(meta.locator("svg")).to_have_count(0)
+                expect(meta).to_contain_text(marker)
+                expect(meta.locator("strong")).to_have_count(1)
+                expect(meta.locator(".badge")).to_have_count(1 if item.get("anulada") else 0)
+                expect(page.locator("#alternativas input")).to_have_count(5)
+                assert page.evaluate("Object.keys(localStorage).length") == 0
+                print(f"PASS metadata as text:{field},annulled={bool(item.get('anulada'))};no script or local answer")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -374,6 +400,7 @@ def main():
             test_published_content(checked_context, base)
             test_http_error_responses(checked_context, base)
             test_question_payload_contract(checked_context, base)
+            test_catalog_metadata_is_text(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)
