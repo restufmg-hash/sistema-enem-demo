@@ -20,3 +20,20 @@ Por decisão do mantenedor, **não haverá desenvolvimento, processamento de pro
 - Integrar apenas alterações verificadas. Não modificar frentes editoriais paralelas nem encerrar PRs de conteúdo por uma atualização documental.
 
 Este README documenta a operação, sem afirmar que testes de navegação, persistência ou deploy foram executados nesta atualização.
+
+
+## Regressão automática e execução local
+
+O workflow `Demo regression` reutiliza `tests/test_mobile_reading_playwright.py` em pushes e PRs que alterem a aplicação, dados, mídias ou testes, além do acionamento manual. Usa Chromium em um servidor temporário de loopback; os testes bloqueiam POSTs e origens externas e verificam a ausência de gabaritos nos modelos públicos. Não acessa contas, banco ou produção e não implanta páginas. A publicação existente do GitHub Pages continua separada.
+
+O job possui somente leitura, não recebe segredos, não mantém credenciais de checkout e usa ações fixadas por commit. Só executa enquanto o repositório for público, em executor Linux padrão do serviço GitHub Actions já utilizado; não cria serviços ou agendadores e não publica artefatos de teste nem mantém cache do Actions. Política de custo conferida em 04/12/2026: [GitHub Actions — billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage).
+
+Para reproduzir com Python 3.13:
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium
+python tests/test_mobile_reading_playwright.py
+```
+
+As dependências de desenvolvimento ficam fixadas em `requirements-dev.txt`. No Linux, a instalação inicial do navegador pode exigir `python -m playwright install --with-deps chromium`, como no CI. Para readback autorizado da Demo publicada, o mesmo teste aceita `--base-url`; esse modo não é usado pelo workflow automático.

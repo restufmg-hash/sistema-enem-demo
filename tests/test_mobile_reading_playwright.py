@@ -407,10 +407,10 @@ def main():
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
 
-    catalog = json.loads((ROOT / "catalogo.json").read_text())
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
     assert_public_model(catalog)
     for row in catalog["items"]:
-        assert_public_model(json.loads((ROOT / row["data"]).read_text()))
+        assert_public_model(json.loads((ROOT / row["data"]).read_text(encoding="utf-8")))
 
     with demo_url(args.base_url) as base, sync_playwright() as playwright:
         expected_host = urlsplit(base).netloc
