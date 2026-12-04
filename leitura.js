@@ -77,6 +77,15 @@ function validarCatalogoPublico(catalogo) {
         campos.some((campo) => typeof item[campo] !== "string" || !item[campo].trim()))) {
     throw new Error("Catálogo público incompatível");
   }
+  const identidades = new Set();
+  for (const item of catalogo.items) {
+    // Both fields address the same lookup namespace; overlap is safe only
+    // within one row, never between different questions.
+    for (const identidade of new Set([item.id, item.question_id])) {
+      if (identidades.has(identidade)) throw new Error("Catálogo público ambíguo");
+      identidades.add(identidade);
+    }
+  }
   return catalogo;
 }
 

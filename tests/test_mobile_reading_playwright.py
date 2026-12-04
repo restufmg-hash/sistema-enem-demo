@@ -416,7 +416,12 @@ def test_catalog_metadata_is_text(new_context, base):
 def test_catalog_payload_contract(new_context, base):
     catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
     item = catalog["items"][0]
+    other = catalog["items"][1]
+    assert other["question_id"] != item["question_id"]
     invalid = {
+        "duplicate_id": {"items": [item, {**other, "id": item["id"]}]},
+        "duplicate_question_id": {"items": [item, {**other, "question_id": item["question_id"]}]},
+        "cross_identity_collision": {"items": [item, {**other, "id": item["question_id"]}]},
         "null_catalog": None,
         "missing_items": {},
         "items_object": {"items": {}},
@@ -443,6 +448,25 @@ def test_catalog_payload_contract(new_context, base):
                     expect(page.locator("#page-shell")).not_to_be_visible()
                 assert page.evaluate("Object.keys(localStorage).length") == 0
                 print(f"PASS catalogue contract:{name},{target};clear error,no partial catalogue or answer")
+
+    # One row may use its canonical ID in both fields without ambiguity.
+    canonical = {**item, "id": item["question_id"]}
+    with new_context(viewport={"width": 390, "height": 844}) as context:
+        context.route("**/catalogo.json", lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"items": [canonical]})
+        ))
+        page = context.new_page()
+        assert page.goto(base).status == 200
+        links = page.locator("#catalogo a")
+        expect(links).to_have_count(1)
+        links.first.click()
+        expect(page.locator("#form-resposta")).to_be_visible()
+        expect(page.locator("#alternativas input")).to_have_count(5)
+        page.get_by_role("link", name="Ler questões desta página").click()
+        expect(page.locator(".page-question")).to_have_count(1)
+        expect(page.locator("#page-questions input[type=radio]")).to_have_count(5)
+        assert page.evaluate("Object.keys(localStorage).length") == 0
+        print("PASS catalogue canonical identity: same-row ID preserved across index, individual and reading")
 
 
 def main():
