@@ -24,12 +24,18 @@
   figure { margin: 1rem 0; }
   figure img { max-width: 100%; height: auto; border: 1px solid #e2e5ea; border-radius: 8px; }
   figcaption { font-size: .8rem; color: #4a5568; margin-top: .4rem; }
-  fieldset { border: 0; padding: 0; margin: 1rem 0 0; }
+  fieldset { border: 0; padding: 0; margin: 1rem 0 0; min-width: 0; }
   legend { font-weight: 600; margin-bottom: .5rem; }
   label.option { display: block; border: 1px solid #d6dbe3; border-radius: 10px; padding: .65rem .8rem; margin: .45rem 0; cursor: pointer; transition: border-color .15s, background .15s; }
   label.option:hover { border-color: #0d2b45; background: #f7fafd; }
   label.option input { margin-right: .6rem; }
   label.option img.option-media { display: block; width: auto; max-width: 100%; max-height: 240px; height: auto; margin: .55rem 0 .1rem; object-fit: contain; background: #fff; }
+  /* Mídias matemáticas extensas: leitura com foco e rolagem também na questão individual. */
+  .option-individual-pan { display: block; overflow-x: auto; overflow-y: hidden;
+    max-width: 100%; margin: .5rem 0 .1rem; scrollbar-width: thin; }
+  .option-individual-pan:focus-visible { outline: 3px solid #0d4f7d; outline-offset: 2px; }
+  label.option .option-individual-pan img.option-media { display: block; width: 760px; max-width: none;
+    max-height: none; height: auto; margin: 0; object-fit: contain; }
   button { background: #0d2b45; color: #fff; border: 0; border-radius: 10px; padding: .7rem 1.4rem; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: .5rem; }
   button:hover { background: #14405f; }
   #resultado { margin-top: 1rem; padding: .75rem .9rem; border-radius: 10px; font-weight: 600; display: none; background: #eef2f7; color: #2d3748; border: 1px solid #cbd5e0; }
@@ -76,6 +82,8 @@
   .page-question p { margin: .25rem 0 .35rem; text-align: justify; white-space: pre-line; overflow-wrap: anywhere; font-size: 17.8px; line-height: 1.13; }
   .page-question figure { margin: 8px 0; }
   .page-question figure img { display: block; width: auto; max-width: 100%; height: auto; border: 0; border-radius: 0; }
+  .page-question figure.compact-equation { width: fit-content; max-width: 100%; margin: 12px auto; }
+  .page-question figure.compact-equation img { display: block; width: auto; max-width: 100%; height: auto; }
   .page-question figcaption { font-size: 12px; font-style: italic; }
   .page-q-option { display: flex; align-items: flex-start; gap: 5px; margin: 1px 0; font-size: 17px; line-height: 1.05; cursor: pointer; }
   .page-q-option input { margin: 4px 4px 0 0; accent-color: #154b7c; flex-shrink: 0; }
@@ -93,6 +101,28 @@
     min-width: 0; flex: 1 1 auto; width: auto; max-width: 100%; height: auto;
   }
 
+  #page-viewport.read-mode .single-question-graphics .page-option-grid { grid-template-columns: minmax(0,1fr); }
+  #page-viewport.read-mode .single-question-graphics .page-option-grid .page-q-option { grid-column: auto !important; grid-row: auto !important; }
+  /* Ampliação opt-in de alternativas longas: rolagem interna sem ampliar o documento. */
+  .page-q-option.visual .page-option-pan {
+    flex: 1 1 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden;
+    display: block; border-radius: 3px; scrollbar-width: thin;
+  }
+  .page-q-option.visual .page-option-pan:focus-visible { outline: 3px solid #0d4f7d; outline-offset: 2px; }
+  .page-columns.page-full-width .page-option-pan img {
+    display: block; width: 100%; max-width: 100%; max-height: none; height: auto; object-fit: contain;
+  }
+  .page-option-pan-hint { display: none; }
+  #page-viewport.read-mode .page-q-option.visual .page-option-pan {
+    flex: 1 1 0; width: 100%; min-width: 0; max-width: 100%; touch-action: pan-x;
+  }
+  #page-viewport.read-mode .page-q-option.visual .page-option-pan img {
+    display: block; width: 760px; max-width: none; max-height: none; height: auto;
+    object-fit: contain;
+  }
+  #page-viewport.read-mode .page-option-pan-hint {
+    display: block; font-size: 12px; color: #31546c; margin: 4px 0 10px;
+  }
   .page-question-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 3px; padding-top: 2px; border-top: 1px dotted #b0b9c2; font-size: 11px; }
   .page-question-controls select { font-size: 13px; margin-left: 3px; }
   .page-question-controls a { color: #0d4f7d; }
@@ -437,8 +467,12 @@ async function iniciarModoPagina(params, catalogo) {
   pequeno.textContent = page.layout.header;
   mast.append(logo, pequeno);
   sheet.appendChild(mast);
+  const graphicsMode = page.layout.mode === "single_question_graphics";
+  if (graphicsMode && (page.questions.length !== 1 || page.layout.columns.length !== 1 || page.layout.columns[0].order.length !== 1 || questions[0].data.options.length !== 5 || questions[0].data.options.some(o => !o.image_only || !(o.asset || o.asset_url)))) {
+    falha("P?gina gr?fica ?nica sem contrato v?lido."); return;
+  }
   const columns = document.createElement("div");
-  columns.className = "page-columns";
+  columns.className = "page-columns" + (graphicsMode ? " single-question-graphics page-full-width" : "");
   // A página oficial p007 e outras de largura inteira não devem herdar
   // as duas colunas usadas nas páginas convencionais.
   if (page.layout.mode === "single_column" &&
@@ -457,11 +491,11 @@ async function iniciarModoPagina(params, catalogo) {
     target.appendChild(el);
     return el;
   }
-  function imageBlock(target, asset, alt, sourceBbox, columnWidthPt) {
+  function imageBlock(target, asset, alt, sourceBbox, columnWidthPt, compactEquation = false) {
     const src = typeof asset === "string" ? asset : "";
     if (!src) throw new Error("Mídia da página ausente");
     const fig = document.createElement("figure");
-    if (page.layout.mode === "single_column") {
+    if (page.layout.mode === "single_column" && !compactEquation) {
       fig.classList.add("wide-original");
       fig.setAttribute("role", "region");
       fig.setAttribute("aria-label", "Figura ampla do caderno; deslize horizontalmente para ler as legendas");
@@ -477,8 +511,9 @@ async function iniciarModoPagina(params, catalogo) {
       const ratio = (sourceBbox[2] - sourceBbox[0]) / columnWidthPt;
       if (ratio > 0 && ratio <= 1.1) img.style.width = (Math.round(Math.min(1, ratio) * 1000) / 10) + "%";
     }
+    if (compactEquation) { fig.classList.add("compact-equation"); img.style.removeProperty("width"); }
     fig.appendChild(img);
-    if (page.layout.mode === "single_column") {
+    if (page.layout.mode === "single_column" && !compactEquation) {
       const hint = document.createElement("figcaption");
       hint.className = "figure-pan-hint";
       hint.textContent = "Figura ampliada: deslize horizontalmente para ler todas as legendas.";
@@ -551,7 +586,7 @@ async function iniciarModoPagina(params, catalogo) {
           const assetUrl = block.asset || block.asset_url;
           const sourceMedia = Object.values(page.media || {}).find(m => m.url === assetUrl);
           imageBlock(section, assetUrl, block.alt || block.text,
-                     sourceMedia && sourceMedia.source_bbox, columnRef.x1 - columnRef.x0);
+                     sourceMedia && sourceMedia.source_bbox, columnRef.x1 - columnRef.x0, block.display_mode === "compact_equation");
         } else if (typeof block.text === "string") {
           const item = paragraph(section, block.text);
           if (item && block.role === "formula") item.classList.add("page-formula");
@@ -568,7 +603,7 @@ async function iniciarModoPagina(params, catalogo) {
       // Restaurar a geometria A/B/C + D/E de alternativas gráficas sem assumir
       // uma disposição fixa: usar as coordenadas dos alvos de resposta do PDF.
       const responsePoints = (page.response_targets || []).filter(t =>
-        t.question_id === qid && t.kind === "answer_circle" && Array.isArray(t.bbox));
+        t.question_id === qid && (t.kind === "answer_circle" || (graphicsMode && t.kind == null)) && Array.isArray(t.bbox));
       const columnsX = [...new Set(responsePoints.map(t => Math.round(t.bbox[0])))].sort((a,b) => a-b);
       const graphicOnly = obj.data.options.length === 5 &&
         obj.data.options.every(opt => opt.image_only === true && (opt.asset || opt.asset_url));
@@ -582,12 +617,17 @@ async function iniciarModoPagina(params, catalogo) {
       }
       const visualGrid = visualPositions.size === 5 ? document.createElement("div") : null;
       if (visualGrid) {
-        visualGrid.className = "page-option-grid";
+        visualGrid.className = "page-option-grid" + (graphicsMode ? " page-graphic-options" : "");
+        if (graphicsMode) {
+          visualGrid.setAttribute("role", "group");
+          visualGrid.setAttribute("aria-label", "Alternativas gr?ficas da quest?o " + n);
+        }
         section.appendChild(visualGrid);
       }
       for (const option of obj.data.options) {
         const label = document.createElement("label");
         label.className = "page-q-option" + (option.image_only ? " visual" : "");
+        if (graphicsMode) label.dataset.optionLabel = option.label;
         const input = document.createElement("input");
         input.type = "radio";
         input.name = "pagina-opcao-" + n;
@@ -614,7 +654,15 @@ async function iniciarModoPagina(params, catalogo) {
               if (rel > 0 && rel <= 2) img.style.width = (Math.round(Math.min(1, rel) * 1000) / 10) + "%";
             }
           }
-          label.appendChild(img);
+          if (option.pan_image === true) {
+            const pan = document.createElement("span");
+            pan.className = "page-option-pan";
+            pan.tabIndex = 0;
+            pan.setAttribute("role", "region");
+            pan.setAttribute("aria-label", "Alternativa " + option.label + ": imagem ampliada, use rolagem horizontal para ler a fórmula");
+            pan.appendChild(img);
+            label.appendChild(pan);
+          } else label.appendChild(img);
         }
         if (visualGrid) {
           const position = visualPositions.get(option.label);
@@ -625,6 +673,12 @@ async function iniciarModoPagina(params, catalogo) {
           section.appendChild(label);
         }
         controls.push(input);
+      }
+      if (obj.data.options.some(o => o.pan_image === true)) {
+        const hint = document.createElement("p");
+        hint.className = "page-option-pan-hint";
+        hint.textContent = "Deslize horizontalmente nas alternativas para ampliar o texto e as fórmulas.";
+        section.appendChild(hint);
       }
       const meta = document.createElement("div");
       meta.className = "page-question-controls";
@@ -907,7 +961,15 @@ async function iniciar() {
       imagem.alt = opcao.alt || ("Diagrama da alternativa " + opcao.label);
       imagem.loading = "lazy";
       imagem.decoding = "async";
-      label.appendChild(imagem);
+      if (opcao.pan_image === true) {
+        const pan = document.createElement("span");
+        pan.className = "option-individual-pan";
+        pan.tabIndex = 0;
+        pan.setAttribute("role", "region");
+        pan.setAttribute("aria-label", "Imagem ampliada da alternativa " + opcao.label + ", use rolagem horizontal para ler a fórmula");
+        pan.appendChild(imagem);
+        label.appendChild(pan);
+      } else label.appendChild(imagem);
     }
     container.appendChild(label);
   }
