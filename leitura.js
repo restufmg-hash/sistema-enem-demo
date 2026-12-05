@@ -98,8 +98,11 @@ function validarQuestaoPublica(dados, idEsperado) {
   if (!dados || typeof dados !== "object" || Array.isArray(dados) ||
       typeof idEsperado !== "string" || !idEsperado || dados.question_id !== idEsperado ||
       !Array.isArray(dados.blocks) || !Array.isArray(dados.options) ||
+      dados.blocks.some((bloco) => !bloco || typeof bloco !== "object" || Array.isArray(bloco) ||
+        (bloco.text != null && typeof bloco.text !== "string")) ||
       dados.options.length !== 5 ||
-      dados.options.some((opcao, indice) => opcao?.label !== "ABCDE"[indice])) {
+      dados.options.some((opcao, indice) => opcao?.label !== "ABCDE"[indice] ||
+        typeof opcao.text !== "string" || !opcao.text.trim())) {
     throw new Error("Questão pública incompatível com o catálogo");
   }
   return dados;

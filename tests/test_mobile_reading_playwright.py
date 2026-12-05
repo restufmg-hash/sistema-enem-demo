@@ -366,7 +366,15 @@ def test_question_payload_contract(new_context, base):
         "missing_option": {**model, "options": model["options"][:-1]},
         "duplicate_option": {**model, "options": model["options"][:-1] + [model["options"][0]]},
         "invalid_blocks": {**model, "blocks": {}},
+        "null_block": {**model, "blocks": [None]},
+        "numeric_block_text": {**model, "blocks": [{"text": 123}]},
+        "object_block_text": {**model, "blocks": [{"text": {"invalid": True}}]},
     }
+    for name, text in (("null", None), ("numeric", 123),
+                       ("object", {"invalid": True}), ("blank", "   ")):
+        variants[name + "_option_text"] = {
+            **model, "options": [{**model["options"][0], "text": text}, *model["options"][1:]]
+        }
     for name, model_variant in variants.items():
         for reading in (False, True):
             with new_context(viewport={"width": 390, "height": 844}) as context:
