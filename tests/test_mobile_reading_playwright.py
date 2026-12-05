@@ -184,6 +184,7 @@ def test_published_content(new_context, base):
         assert page.goto(base + "questao.html?pagina=999&ano=2024").status == 200
         expect(page.get_by_text(re.compile(r"Página não encontrada"))).to_be_visible()
         assert page.goto(base + "enem2024-q122.html").status == 200
+        page.wait_for_url(base + "questao.html?id=enem2024-d2-cdamarelo-q122")
         expect(page.locator("#form-resposta")).to_be_visible()
         page.locator('#form-resposta input[value="A"]').check()
         page.get_by_role("button", name="Registrar minha resposta").click()
