@@ -8,6 +8,8 @@ O backend/API existente do Sistema ENEM é a única implementação de tentativa
 
 Este repositório contém páginas HTML, scripts, catálogo e recursos estáticos usados pela demonstração pública do Sistema ENEM. Não é a fonte editorial de verdade e não substitui o controle privado de aprovação, revisão e gabarito. A integração de novas questões exige validação editorial e publicação explicitamente autorizada.
 
+O aplicativo autenticado está em **[Sistema ENEM no Render](https://sistema-enem-restufmg.onrender.com/)**. Os links do catálogo e do leitor encaminham o estudante para esse endereço, independente do computador do operador. As respostas dadas nesta demonstração continuam locais; para gravar no banco, use sua conta no aplicativo. O plano gratuito pode demorar a iniciar após inatividade.
+
 ## Ordem operacional — 20/11/2026
 
 Por decisão do mantenedor, **não haverá desenvolvimento, processamento de provas/questões, testes ou execução de agentes no GitHub Codespaces**. As alterações autorizadas são preparadas fora do Codespaces e sincronizadas pelo GitHub com revisão de diff e integração segura. A mera existência de código publicado ou HTTP 200 não comprova que uma tentativa do aluno tenha sido gravada e recuperada no servidor.
