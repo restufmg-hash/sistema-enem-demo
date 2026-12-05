@@ -370,6 +370,17 @@ def test_question_payload_contract(new_context, base):
         "numeric_block_text": {**model, "blocks": [{"text": 123}]},
         "object_block_text": {**model, "blocks": [{"text": {"invalid": True}}]},
     }
+    # A structurally valid payload must still fail closed on private fields,
+    # including nested metadata and fields whose value is null.
+    for field in sorted(PRIVATE_FIELDS):
+        variants[field + "_root"] = {**model, field: None}
+        for location in ("blocks", "options"):
+            variants[field + "_" + location] = {
+                **model, location: [
+                    {**model[location][0], "metadata": [{"nested": {field: None}}]},
+                    *model[location][1:],
+                ],
+            }
     for name, text in (("null", None), ("numeric", 123),
                        ("object", {"invalid": True}), ("blank", "   ")):
         variants[name + "_option_text"] = {

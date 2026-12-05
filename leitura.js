@@ -105,6 +105,20 @@ function validarQuestaoPublica(dados, idEsperado) {
         typeof opcao.text !== "string" || !opcao.text.trim())) {
     throw new Error("Questão pública incompatível com o catálogo");
   }
+  const privados = new Set([
+    "answer_key", "correct_answer", "correct_option", "didactic_solution",
+    "gabarito", "official_answer", "resolution", "solution",
+  ]);
+  function conferirPrivacidade(valor) {
+    if (!valor || typeof valor !== "object") return;
+    for (const [campo, conteudo] of Object.entries(valor)) {
+      if (privados.has(campo.toLowerCase())) {
+        throw new Error("Campo privado no enunciado público");
+      }
+      conferirPrivacidade(conteudo);
+    }
+  }
+  conferirPrivacidade(dados);
   return dados;
 }
 
