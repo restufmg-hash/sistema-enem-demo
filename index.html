@@ -1,159 +1,20 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Sistema ENEM — questões públicas do ENEM (INEP), sem gabarito exposto">
-<title>Sistema ENEM — demonstração</title>
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; background: #f4f5f7; color: #17181c; line-height: 1.5; }
-  header { background: #0d2b45; color: #fff; padding: 1rem 1.25rem; }
-  header h1 { margin: 0; font-size: 1.1rem; font-weight: 650; letter-spacing: .02em; }
-  main { max-width: 880px; margin: 1.25rem auto; padding: 0 1rem; }
-  .card { background: #fff; border-radius: 12px; padding: 1.25rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  .meta { color: #4a5568; font-size: .85rem; margin: 0 0 .5rem; }
-  .meta strong { color: #0d2b45; }
-  a.item { display: block; color: #0d2b45; font-weight: 600; text-decoration: none; padding: .2rem 0; }
-  a.item:hover { text-decoration: underline; }
-  .badge { display: inline-block; background: #8b5200; color: #fff; border-radius: 6px; padding: .05rem .4rem; font-size: .72rem; font-weight: 700; vertical-align: middle; }
-  footer { max-width: 880px; margin: 1rem auto 2rem; padding: 0 1rem; font-size: .72rem; color: #718096; }
-  .erro { color: #7a2415; font-weight: 600; }
-</style>
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, follow">
+<meta http-equiv="refresh" content="0; url=https://sistema-enem-restufmg.onrender.com/">
+<link rel="canonical" href="https://sistema-enem-restufmg.onrender.com/">
+<title>Sistema ENEM — novo endereço</title>
 </head>
 <body>
-<header><h1>Sistema ENEM — demonstração</h1></header>
 <main>
-  <div class="card">
-    <p class="meta"><strong>Catálogo de demonstração</strong> · autoria INEP</p>
-    <p>Esta demonstração preserva as questões públicas já disponíveis. Para estudar com uma conta, registrar tentativas e receber correção, <a href="https://sistema-enem-restufmg.onrender.com/">acesse o Sistema ENEM</a>. O catálogo do sistema é liberado progressivamente; pode diferir do catálogo demonstrativo.</p>
-    <div id="catalogo"></div>
-    <p id="erro" class="erro" hidden></p>
-    <noscript>
-      <p class="meta"><strong>ENEM 2024</strong> · 2º dia · Caderno 5 Amarelo (CD5) · Ciências da Natureza</p>
-      <p><a class="item" href="enem2024-q122.html">Questão 122 - Ciências da Natureza</a>
-      <a class="item" href="enem2024-q121.html">Questão 121 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q120.html">Questão 120 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q119.html">Questão 119 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q118.html">Questão 118 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q117.html">Questão 117 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q116.html">Questão 116 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q115.html">Questão 115 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q114.html">Questão 114 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q113.html">Questão 113 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q112.html">Questão 112 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q111.html">Questão 111 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q110.html">Questão 110 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q109.html">Questão 109 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q108.html">Questão 108 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q107.html">Questão 107 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q106.html">Questão 106 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q105.html">Questão 105 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q104.html">Questão 104 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q103.html">Questão 103 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q102.html">Questão 102 (ANULADA) — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q101.html">Questão 101 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q100.html">Questão 100 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q099.html">Questão 99 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q098.html">Questão 98 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q097.html">Questão 97 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q096.html">Questão 96 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q095.html">Questão 95 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q094.html">Questão 94 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q093.html">Questão 93 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q092.html">Questão 92 — Ciências da Natureza</a>
-      <a class="item" href="enem2024-q091.html">Questão 91 — Ciências da Natureza</a></p>
-      <p class="meta"><strong>ENEM 2025</strong> · 1º dia · Caderno 1 Azul (CD1) · Linguagens</p>
-      <p><a class="item" href="enem2025-q018.html">Questão 018 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q017.html">Questão 017 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q016.html">Questão 016 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q015.html">Questão 015 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q014.html">Questão 014 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q013.html">Questão 013 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q012.html">Questão 012 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q011.html">Questão 011 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q010.html">Questão 010 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q009.html">Questão 009 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q008.html">Questão 008 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q007.html">Questão 007 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q006.html">Questão 006 — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q005-en.html">Questão 005 (Inglês) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q004-en.html">Questão 004 (Inglês) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q003-en.html">Questão 003 (Inglês) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q002-en.html">Questão 002 (Inglês) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q001-en.html">Questão 001 (Inglês) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q005-es.html">Questão 005 (Espanhol) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q004-es.html">Questão 004 (Espanhol) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q003-es.html">Questão 003 (Espanhol) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q002-es.html">Questão 002 (Espanhol) — Linguagens, Códigos e suas Tecnologias</a>
-      <a class="item" href="enem2025-q001-es.html">Questão 001 (Espanhol) — Linguagens, Códigos e suas Tecnologias</a></p>
-      <p class="meta"><strong>ENEM 2025</strong> · 2º dia · Caderno 5 Amarelo (CD5) · Ciências da Natureza</p>
-      <p><a class="item" href="questao.html?id=q093-2025">Questão 93 — Ciências da Natureza</a></p>
-    </noscript>
-  </div>
+<h1>O Sistema ENEM está em um único endereço</h1>
+<p>A demonstração foi encerrada. Continue seus estudos no aplicativo principal.</p>
+<p><a href="https://sistema-enem-restufmg.onrender.com/" referrerpolicy="no-referrer">Acessar o Sistema ENEM</a></p>
+<p>Seus rascunhos antigos deste navegador não são transferidos automaticamente. No aplicativo, entre com sua conta para salvar seu progresso. O primeiro acesso pode demorar após um período de inatividade.</p>
 </main>
-<footer>
-  <p>Questões do ENEM (INEP). A demonstração não envia tentativas ao servidor nem confere o gabarito. Para correção e histórico, utilize o Sistema ENEM com sua conta.</p>
-  <p>Fontes oficiais: INEP, 2024_PV_impresso_D2_CD5.pdf (páginas 2–11); INEP, 2025_PV_impresso_D1_CD1.pdf (página 2); INEP, 2025_PV_impresso_D2_CD5.pdf (página 2).</p>
-</footer>
-<script src="leitura.js?v=20261205-private-fields"></script>
-<script>
-function grupo(titulo) {
-  const div = document.createElement("div");
-  const p = document.createElement("p");
-  p.className = "meta";
-  const strong = document.createElement("strong");
-  strong.textContent = titulo;
-  p.appendChild(strong);
-  div.appendChild(p);
-  return div;
-}
-
-function linha(item) {
-  const a = document.createElement("a");
-  a.className = "item";
-  a.href = "questao.html?id=" + encodeURIComponent(item.id);
-  const idioma = item.occurrence && item.occurrence.idioma;
-  const rotuloIdioma = idioma === "en" ? " (Inglês)" :
-    idioma === "es" ? " (Espanhol)" : "";
-  a.textContent = "Questão " + String(item.numero_oficial).padStart(3, "0") +
-    rotuloIdioma + " — " + item.area;
-  if (item.anulada) {
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = " ANULADA";
-    a.appendChild(badge);
-  }
-  return a;
-}
-
-fetch("catalogo.json", { cache: "no-store" })
-  .then((r) => {
-    if (!r.ok) throw new Error("Catálogo indisponível");
-    return r.json();
-  })
-  .then((catalogo) => {
-    validarCatalogoPublico(catalogo);
-    const raiz = document.getElementById("catalogo");
-    const porProva = new Map();
-    for (const item of catalogo.items) {
-      if (!porProva.has(item.prova)) porProva.set(item.prova, []);
-      porProva.get(item.prova).push(item);
-    }
-    const provas = [...porProva.keys()].sort().reverse();
-    for (const prova of provas) {
-      const g = grupo(prova);
-      const itens = porProva.get(prova).sort((a, b) => b.numero_oficial - a.numero_oficial);
-      for (const item of itens) g.appendChild(linha(item));
-      raiz.appendChild(g);
-    }
-  })
-  .catch(() => {
-    const erro = document.getElementById("erro");
-    erro.hidden = false;
-    erro.textContent = "Não foi possível carregar o catálogo público. Tente novamente.";
-  });
-</script>
 </body>
 </html>

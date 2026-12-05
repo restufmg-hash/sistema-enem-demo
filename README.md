@@ -1,41 +1,23 @@
-## Regra operacional — sem Apps Script e sem backend duplicado (04/12/2026)
+# Sistema ENEM — compatibilidade de endereços antigos
 
-A Demo pública é uma demonstração estática. **Não usar Google Apps Script**, endpoints `script.google.com`, projetos/deployments `.gs` ou Google Sheets como backend de tentativas. Não criar backend ou armazenamento paralelo para duplicar o Sistema ENEM.
+A demonstração estática foi encerrada por autorização do mantenedor em 05/12/2026. O aplicativo único está em **https://sistema-enem-restufmg.onrender.com/**.
 
-O backend/API existente do Sistema ENEM é a única implementação de tentativas e correção. A Demo só poderá enviar respostas quando houver um endpoint público seguro já existente e suportado; nunca usar o endereço privado/Tailscale do ambiente QA nem inventar uma URL. Enquanto essa condição não existir, a Demo mantém a resposta somente no navegador e informa isso claramente, sem alegar persistência ou correção no servidor. Catálogo e mídias públicas existentes são preservados.
+O GitHub Pages existente mantém a página inicial, o leitor, os 56 endereços HTML antigos de questões e uma página 404 como encaminhamentos fixos para o aplicativo. O redirecionamento HTML funciona sem JavaScript e oferece um link manual. Parâmetros e fragmentos antigos não são incorporados ao destino; a política `no-referrer` evita enviar o endereço de origem ao aplicativo.
 
-# Sistema ENEM — demonstração pública
+Não existe mais leitor, formulário de resposta ou execução de JavaScript neste site. O histórico Git anterior à descontinuação permanece preservado. Os arquivos JSON e as mídias estáticas antigas ficam disponíveis por compatibilidade com referências externas; não constituem o catálogo atual e não recebem novas publicações editoriais.
 
-Este repositório contém páginas HTML, scripts, catálogo e recursos estáticos usados pela demonstração pública do Sistema ENEM. Não é a fonte editorial de verdade e não substitui o controle privado de aprovação, revisão e gabarito. A integração de novas questões exige validação editorial e publicação explicitamente autorizada.
+Rascunhos e primeiras respostas da antiga demonstração eram locais ao navegador. Esta mudança não lê, apaga, copia ou transfere esse armazenamento e não altera contas, tentativas ou dados no Sistema ENEM. Para salvar progresso no aplicativo, o estudante usa sua conta existente. O serviço gratuito pode demorar a iniciar após inatividade.
 
-O aplicativo autenticado está em **[Sistema ENEM no Render](https://sistema-enem-restufmg.onrender.com/)**. Os links do catálogo e do leitor encaminham o estudante para esse endereço, independente do computador do operador. As respostas dadas nesta demonstração continuam locais; para gravar no banco, use sua conta no aplicativo. O plano gratuito pode demorar a iniciar após inatividade.
+## Validação e manutenção
 
-## Ordem operacional — 20/11/2026
-
-Por decisão do mantenedor, **não haverá desenvolvimento, processamento de provas/questões, testes ou execução de agentes no GitHub Codespaces**. As alterações autorizadas são preparadas fora do Codespaces e sincronizadas pelo GitHub com revisão de diff e integração segura. A mera existência de código publicado ou HTTP 200 não comprova que uma tentativa do aluno tenha sido gravada e recuperada no servidor.
-
-## Manutenção e publicação
-
-- Preservar URLs e aliases antigos, identidade completa da questão, mídia e revisão; não republicar candidatos não aprovados.
-- Nunca incluir gabarito antecipado, credenciais, tokens, dados pessoais ou recibos identificáveis de alunos no catálogo, nos arquivos JavaScript ou nos commits públicos.
-- Conferir o conteúdo efetivamente distribuído, links, assets, comportamento de tentativa e readback do servidor em ambiente autorizado antes de declarar uma entrega funcional.
-- Integrar apenas alterações verificadas. Não modificar frentes editoriais paralelas nem encerrar PRs de conteúdo por uma atualização documental.
-
-Este README documenta a operação, sem afirmar que testes de navegação, persistência ou deploy foram executados nesta atualização.
-
-
-## Regressão automática e execução local
-
-O workflow `Demo regression` reutiliza `tests/test_mobile_reading_playwright.py` em pushes e PRs que alterem a aplicação, dados, mídias ou testes, além do acionamento manual. Usa Chromium em um servidor temporário de loopback; os testes bloqueiam POSTs e origens externas e verificam a ausência de gabaritos nos modelos públicos. Não acessa contas, banco ou produção e não implanta páginas. A publicação existente do GitHub Pages continua separada.
-
-O job possui somente leitura, não recebe segredos, não mantém credenciais de checkout e usa ações fixadas por commit. Só executa enquanto o repositório for público, em executor Linux padrão do serviço GitHub Actions já utilizado; não cria serviços ou agendadores e não publica artefatos de teste nem mantém cache do Actions. Política de custo conferida em 04/12/2026: [GitHub Actions — billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage).
-
-Para reproduzir com Python 3.13:
+O workflow existente foi reduzido a testes de compatibilidade com a biblioteca padrão do Python, sem instalar Playwright, navegador ou dependências. Continua sem segredos, com permissões de leitura e execução automática somente enquanto o repositório for público. A publicação continua no GitHub Pages já configurado para `main` na raiz; não há novo serviço ou backend.
 
 ```sh
-python -m pip install -r requirements-dev.txt
-python -m playwright install chromium
-python tests/test_mobile_reading_playwright.py
+python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-As dependências de desenvolvimento ficam fixadas em `requirements-dev.txt`. No Linux, a instalação inicial do navegador pode exigir `python -m playwright install --with-deps chromium`, como no CI. Para readback autorizado da Demo publicada, o mesmo teste aceita `--base-url`; esse modo não é usado pelo workflow automático.
+A validação de navegação é realizada nos portais do Maestri. Não introduzir Apps Script, API, armazenamento paralelo, billing ou publicação de gabaritos. Não adicionar conteúdo editorial neste repositório.
+
+## Histórico e retorno
+
+Último commit da aplicação anterior: `30094b47fde1fe4af5064cd3df60f7d1bb399e81`. Ele preserva o leitor e seus testes. Se necessário e autorizado, restaure os arquivos daquele commit com um novo commit normal, sem reescrever o histórico. O Sistema ENEM principal e seu deploy não são alterados por esta descontinuação.

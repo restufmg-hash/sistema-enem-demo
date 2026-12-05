@@ -1,27 +1,23 @@
-name: Demo regression
+name: Legacy link compatibility
 
 on:
   push:
     branches: [main]
     paths:
       - "*.html"
-      - "leitura.js"
       - "catalogo.json"
       - "data/**"
       - "assets/**"
       - "tests/**"
-      - "requirements-dev.txt"
       - ".github/workflows/demo-regression.yml"
   pull_request:
     branches: [main]
     paths:
       - "*.html"
-      - "leitura.js"
       - "catalogo.json"
       - "data/**"
       - "assets/**"
       - "tests/**"
-      - "requirements-dev.txt"
       - ".github/workflows/demo-regression.yml"
   workflow_dispatch:
 
@@ -33,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  chromium:
+  redirects:
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -47,9 +43,5 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - name: Install pinned test dependencies
-        run: python -m pip install --no-input --disable-pip-version-check -r requirements-dev.txt
-      - name: Install Chromium and Linux dependencies
-        run: python -m playwright install --with-deps chromium
-      - name: Run existing local browser journeys and privacy checks
-        run: python tests/test_mobile_reading_playwright.py
+      - name: Verify legacy redirects without browser dependencies
+        run: python -m unittest discover -s tests -p "test_*.py" -v
