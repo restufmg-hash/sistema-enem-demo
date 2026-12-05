@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -469,6 +469,70 @@ def test_catalog_payload_contract(new_context, base):
         print("PASS catalogue canonical identity: same-row ID preserved across index, individual and reading")
 
 
+def test_explicit_identity_scope(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    rows = [dict(row) for row in catalog["items"][:3]]
+    shared, unique = "synthetic-shared-alias", "synthetic-unique-alias"
+    rows[0]["aliases"] = [shared, unique]
+    rows[1]["aliases"] = [shared]
+    rows[2]["aliases"] = []
+
+    def occurrence(row):
+        source = row["occurrence"]
+        return {name: source[key] for name, key in
+                [("ano", "ano"), ("dia", "dia"), ("caderno", "caderno"),
+                 ("cor", "cor"), ("numero", "numero_oficial")]
+                if source.get(key) is not None}
+
+    def open_query(query):
+        context = new_context(viewport={"width": 390, "height": 844})
+        context.route("**/catalogo.json", lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"items": rows})
+        ))
+        models = []
+        context.on("request", lambda request: models.append(request.url)
+                   if urlsplit(request.url).path.endswith(".json") and
+                   not urlsplit(request.url).path.endswith("/catalogo.json") else None)
+        page = context.new_page()
+        assert page.goto(base + "questao.html?" + urlencode(query)).status == 200
+        return context, page, models
+
+    for query in [{"id": "synthetic-unknown-id"},
+                  {"id": "synthetic-unknown-id", **occurrence(rows[2])},
+                  {"id": shared, **occurrence(rows[2])}]:
+        context, page, models = open_query(query)
+        try:
+            expect(page.locator("#meta")).to_have_text("Questão não encontrada no catálogo público.")
+            expect(page.locator("#form-resposta")).not_to_be_visible()
+            assert models == []
+            assert page.evaluate("Object.keys(localStorage).length") == 0
+        finally:
+            context.close()
+
+    for query, expected in [({"id": rows[0]["id"]}, rows[0]),
+                            ({"id": rows[0]["question_id"]}, rows[0]),
+                            ({"id": unique}, rows[0]),
+                            ({"id": shared, **occurrence(rows[1])}, rows[1]),
+                            (occurrence(rows[2]), rows[2])]:
+        context, page, models = open_query(query)
+        try:
+            expect(page.locator("#form-resposta")).to_be_visible()
+            expect(page.locator("#alternativas input")).to_have_count(5)
+            assert models == [urljoin(base, expected["data"])]
+            assert page.evaluate("Object.keys(localStorage).length") == 0
+        finally:
+            context.close()
+
+    context, page, models = open_query({"id": shared})
+    try:
+        expect(page.locator("#meta li a")).to_have_count(2)
+        expect(page.locator("#form-resposta")).not_to_be_visible()
+        assert models == []
+    finally:
+        context.close()
+    print("PASS explicit identity: unknown IDs rejected; aliases stay within their candidates; occurrence-only links preserved")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -505,6 +569,7 @@ def main():
             test_question_payload_contract(checked_context, base)
             test_catalog_metadata_is_text(checked_context, base)
             test_catalog_payload_contract(checked_context, base)
+            test_explicit_identity_scope(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)

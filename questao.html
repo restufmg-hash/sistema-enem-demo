@@ -196,7 +196,11 @@ async function iniciar() {
 
   const porId = acharItemPorId(items, id);
   let item = porId.item;
-  let candidatos = porId.matches;
+  const candidatos = porId.matches;
+  if (id && !item && candidatos.length === 0) {
+    falha("Questão não encontrada no catálogo público.");
+    return;
+  }
 
   if (params.has("pagina")) {
     const pagina = intOrUndef(params.get("pagina"));
@@ -214,10 +218,9 @@ async function iniciar() {
   }
 
   if (!item) {
-    const porOcc = filtrarPorOcorrencia(items, occ);
+    const porOcc = filtrarPorOcorrencia(id ? candidatos : items, occ);
     if (porOcc.length === 1) {
       item = porOcc[0];
-      candidatos = porOcc;
     } else if (porOcc.length > 1) {
       const meta = document.getElementById("meta");
       meta.replaceChildren();
