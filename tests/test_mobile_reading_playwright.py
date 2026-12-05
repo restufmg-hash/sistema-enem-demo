@@ -430,6 +430,12 @@ def test_catalog_payload_contract(new_context, base):
         "missing_question_id": {"items": [{key: value for key, value in item.items() if key != "question_id"}]},
         "missing_data_source": {"items": [{key: value for key, value in item.items() if key != "data"}]},
         "mixed_valid_and_invalid": {"items": [item, None]},
+        "aliases_string": {"items": [{**item, "aliases": "synthetic-legacy-alias"}]},
+        "aliases_object": {"items": [{**item, "aliases": {}}]},
+        "aliases_null_entry": {"items": [{**item, "aliases": [None]}]},
+        "aliases_number_entry": {"items": [{**item, "aliases": [123]}]},
+        "aliases_empty_entry": {"items": [{**item, "aliases": [""]}]},
+        "aliases_blank_entry": {"items": [{**item, "aliases": [" "]}]},
     }
     for name, payload in invalid.items():
         for target in ("index", "individual", "reading"):
@@ -532,6 +538,20 @@ def test_explicit_identity_scope(new_context, base):
     finally:
         context.close()
     print("PASS explicit identity: unknown IDs rejected; aliases stay within their candidates; occurrence-only links preserved")
+
+    canonical_variants = [{key: value for key, value in rows[0].items() if key != "aliases"},
+                          {**rows[0], "aliases": None}, {**rows[0], "aliases": []}]
+    for canonical in canonical_variants:
+        with new_context(viewport={"width": 390, "height": 844}) as context:
+            context.route("**/catalogo.json", lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"items": [canonical]})
+            ))
+            page = context.new_page()
+            assert page.goto(base + "questao.html?" + urlencode({"id": canonical["id"]})).status == 200
+            expect(page.locator("#form-resposta")).to_be_visible()
+            expect(page.locator("#alternativas input")).to_have_count(5)
+            assert page.evaluate("Object.keys(localStorage).length") == 0
+    print("PASS alias compatibility: absent/null/empty preserve canonical lookup; valid aliases already covered")
 
 
 def test_numeric_selector_contract(new_context, base):

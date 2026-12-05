@@ -74,7 +74,12 @@ function validarCatalogoPublico(catalogo) {
   if (!catalogo || typeof catalogo !== "object" || Array.isArray(catalogo) ||
       !Array.isArray(catalogo.items) || catalogo.items.some((item) =>
         !item || typeof item !== "object" || Array.isArray(item) ||
-        campos.some((campo) => typeof item[campo] !== "string" || !item[campo].trim()))) {
+        campos.some((campo) => typeof item[campo] !== "string" || !item[campo].trim()) ||
+        (item.aliases != null && (
+          !Array.isArray(item.aliases) ||
+          item.aliases.some((alias) => typeof alias !== "string" || !alias.trim())
+        ))
+      )) {
     throw new Error("Catálogo público incompatível");
   }
   const identidades = new Set();
