@@ -534,6 +534,45 @@ def test_explicit_identity_scope(new_context, base):
     print("PASS explicit identity: unknown IDs rejected; aliases stay within their candidates; occurrence-only links preserved")
 
 
+def test_numeric_selector_contract(new_context, base):
+    catalog = json.loads((ROOT / "catalogo.json").read_text(encoding="utf-8"))
+    item = next(row for row in catalog["items"] if row["question_id"] == QUESTION_ID)
+    source = item["occurrence"]
+    occurrence = {"ano": source["ano"], "dia": source["dia"],
+                  "caderno": source["caderno"], "cor": source["cor"],
+                  "numero": source["numero_oficial"]}
+    invalid = [
+        {**occurrence, "ano": "NaN"}, {**occurrence, "dia": "0"},
+        {**occurrence, "numero": "Infinity"}, {**occurrence, "numero": "1.5"},
+        {**occurrence, "n": "wrong"}, {**occurrence, "numero": "0x80"},
+        {**occurrence, "numero": "9007199254740992"},
+        {"pagina": "oops", **occurrence},
+    ]
+    for query in invalid:
+        with new_context(viewport={"width": 390, "height": 844}) as context:
+            models = []
+            context.on("request", lambda request: models.append(request.url)
+                       if "/data/" in urlsplit(request.url).path else None)
+            page = context.new_page()
+            assert page.goto(base + "questao.html?" + urlencode(query)).status == 200
+            expect(page.locator("#meta")).to_contain_text("Parâmetro numérico inválido")
+            expect(page.locator("#form-resposta")).not_to_be_visible()
+            expect(page.locator("#page-shell")).not_to_be_visible()
+            assert models == []
+            assert page.evaluate("Object.keys(localStorage).length") == 0
+    valid = [{**occurrence, "numero": "00128"}, {**occurrence, "ano": ""},
+             {**occurrence, "numero": " ", "n": "00128"},
+             {**{key: value for key, value in occurrence.items() if key != "numero"}, "n": "00128"}]
+    for query in valid:
+        with new_context(viewport={"width": 390, "height": 844}) as context:
+            page = context.new_page()
+            assert page.goto(base + "questao.html?" + urlencode(query)).status == 200
+            expect(page.locator("#form-resposta")).to_be_visible()
+            expect(page.locator("#alternativas input")).to_have_count(5)
+            assert page.evaluate("Object.keys(localStorage).length") == 0
+    print("PASS numeric selectors: malformed/zero/fraction/unsafe values rejected; leading zeros, optional blanks and n alias preserved")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url")
@@ -571,6 +610,7 @@ def main():
             test_catalog_metadata_is_text(checked_context, base)
             test_catalog_payload_contract(checked_context, base)
             test_explicit_identity_scope(checked_context, base)
+            test_numeric_selector_contract(checked_context, base)
             test_individual_recovery(checked_context, base, {"viewport": {"width": 1365, "height": 900}}, "desktop 1365 px")
             test_individual_recovery(checked_context, base, playwright.devices["iPhone 13"], "celular 390 px")
             test_storage_failure(checked_context, base)

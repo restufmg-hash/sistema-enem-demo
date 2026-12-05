@@ -111,7 +111,7 @@ function intOrUndef(v) {
   const s = String(v).trim();
   if (!s) return undefined;
   const n = Number(s);
-  return Number.isFinite(n) ? n : undefined;
+  return /^\d+$/.test(s) && Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
 const IDIOMA_ALIASES = {
@@ -173,13 +173,20 @@ function falha(mensagem) {
 async function iniciar() {
   const params = new URLSearchParams(location.search);
   const id = (params.get("id") || "").trim();
+  if (["ano", "dia", "pagina", "numero", "n"].some(chave => {
+    const valor = params.get(chave);
+    return valor !== null && valor.trim() !== "" && intOrUndef(valor) === undefined;
+  })) {
+    falha("Parâmetro numérico inválido. Abra a questão pelo índice.");
+    return;
+  }
   const occ = {
     ano: intOrUndef(params.get("ano")),
     dia: intOrUndef(params.get("dia")),
     caderno: (params.get("caderno") || "").trim().toLowerCase(),
     cor: (params.get("cor") || "").trim().toLowerCase(),
     idioma: normIdioma(params.get("idioma")) || undefined,
-    numero: intOrUndef(params.get("numero") || params.get("n")),
+    numero: intOrUndef((params.get("numero") || "").trim() || params.get("n")),
   };
   const resultado = document.getElementById("resultado");
 
